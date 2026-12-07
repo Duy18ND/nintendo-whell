@@ -1,6 +1,6 @@
 # STATUS
 
-Cập nhật lần cuối: task 1 (danh sách game, đã review bởi Opus 5.5). Chưa test trên máy thật.
+Cập nhật lần cuối: task 2 (dải thẻ + âm thanh). Chưa test trên máy thật.
 Cách chia task và model: xem AGENT-PROMPTS.md.
 
 ## Cách build
@@ -49,6 +49,26 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
       6x3 (icon + tên 2 dòng + title ID/version), D-pad chọn, `X` quét lại, `+` thoát.
       Mỗi khung hình tạo tối đa 4 texture icon để không giật khi cuộn.
 
+### Task 2 (dải thẻ case-opening + âm thanh)
+- [x] `wheel.cpp`: winner chọn trước bằng `randomGet64`, thẻ trúng ở vị trí `độ dài - 5`, dừng lệch
+      ngẫu nhiên 10-90% trong thẻ, easing-out quart, thời gian ngẫu nhiên 6-8 giây. Chỉ vẽ thẻ trong
+      màn hình, mép trái/phải mờ dần, thẻ xa vạch tối hơn, vạch giữa có tam giác trên/dưới.
+      1 game vẫn quay; 0 game hiện "Folder này chưa có game". Gọi `spin()` lại sau Finished là quay được.
+- [x] **Độ dài dải = clamp(số game x 40, 60, 110) thẻ**, không lặp nguyên danh sách 30-60 lần khi danh
+      sách dài. Lý do: 200 game x 40 = 8000 thẻ trong 7 giây thì chạy quá nhanh, không nhìn thấy gì.
+      Danh sách ngắn: lặp danh sách, mỗi vòng xáo lại. Danh sách dài: mỗi thẻ là game ngẫu nhiên.
+- [x] **Âm thanh (người dùng yêu cầu, đổi quy tắc "Không có âm thanh")**: `sound.h/.cpp` mới.
+      Tiếng "tách" tổng hợp bằng code (sin tắt nhanh + nhiễu ngắn, 3 cao độ theo tốc độ dải), phát mỗi lần
+      thẻ qua vạch, tối đa ~33 tiếng/giây; tiếng trúng 2 nốt khi dừng. Không dùng file âm thanh nào,
+      không lấy âm thanh CS:GO/CS2 (asset của Valve). SDL audio (`SDL_QueueAudio`); mở thiết bị lỗi thì
+      app vẫn chạy, chỉ không có tiếng. AGENTS.md, ARCHITECTURE.md, DESIGN-UI.md, AGENT-PROMPTS.md đã sửa theo.
+- [x] `wheel.h`: chỉ thêm thành viên private (dải, cache texture tên). Interface public giữ nguyên.
+- [x] `ui.cpp`: lưới tạm bấm `A` vào màn quay (tạm quay trên toàn bộ game, task 3 đổi sang folder).
+      Wheel: `A` quay, `B` quay lại, `X` làm mới, mọi nút bị khóa khi đang quay (trừ `+`).
+      Result: thẻ trúng phóng to 1.3x, viền nhấp nháy, `A` gọi `launcher_launch` (stub, sẽ hiện lỗi
+      "Chua ho tro mo game" đến task 4), `B` về màn quay.
+- [x] Vào màn quay và bấm `X` đều quét lại game rồi `set_items` lại (con trỏ cũ hỏng sau khi quét).
+
 ## Lệch giữa tài liệu và code (đã biết)
 - `kUnassigned` trong `include/folders.h` là `"Chua phan loai"` (không dấu), ARCHITECTURE.md ghi
   `"Chưa phân loại"`. Task 3 phải chốt một bản và sửa cho khớp.
@@ -71,7 +91,6 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
   đơn giản nên tự viết parser tối giản cũng được; nếu dùng libjson-c thì thêm vào Makefile.
 
 ## Việc cần làm
-- [ ] Task 2: wheel.cpp (dải thẻ case-opening), màn Wheel + Result mức chức năng
 - [ ] Task 3: folders.cpp + JSON, màn FolderSelect + Assign, làm mới khi vào màn quay
 - [ ] Task 4: launcher.cpp
 - [ ] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
@@ -91,7 +110,9 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Ngôn ngữ tên | `nsGetApplicationDesiredLanguage`, dự phòng `nacpGetLanguageEntry` | Header OK | |
 | Font | `plInitialize(PlServiceType_User)` + `plGetSharedFontByType(Standard)` | **TODO(verify)** | Font hệ thống có thể thiếu dấu tiếng Việt (chữ "Làm mới", "Đang quét"). Task 5 thay bằng font romfs |
 | Mở game | Chưa biết hàm | **Thấp** | Task 4: đọc Sphaira và nx-hbmenu |
-| Số ngẫu nhiên | `randomGet64` | Header OK | `switch/kernel/random.h` |
+| Số ngẫu nhiên | `randomGet64` | Header OK, đã dùng | `switch/kernel/random.h` |
+| Âm thanh | SDL2 audio (`SDL_OpenAudioDevice`, `SDL_QueueAudio`) | **TODO(verify)** | Độ trễ tiếng tách so với hình, âm lượng trên loa máy/TV. Có cần `SDL_HINT_AUDIO_*` riêng cho Switch không |
+| Vẽ tam giác | `SDL_RenderGeometry` (SDL 2.0.18+) | TODO(verify) | Driver render Switch có hỗ trợ không; nếu không thì chỉ mất 2 tam giác ở vạch |
 
 ## Cách test task 1 trên máy (nxlink)
 1. Bật Switch vào hbmenu, bấm `Y` (chờ nxlink). Nên mở hbmenu bằng cách giữ `R` khi mở một game
@@ -99,6 +120,12 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 2. Trên PC: `C:\devkitPro\tools\bin\nxlink.exe -s wheel.nro` (`-s` để xem log).
 3. Kiểm tra: số game đúng, tên + icon đúng, game archived không hiện, `X` quét lại nhanh (dùng cache),
    cài/xóa một game rồi bấm `X` thì danh sách cập nhật, thư mục `sdmc:/switch/wheel/cache/` có file `.bin`.
+
+## Cách test task 2
+1. Lưới game -> `A` vào màn quay -> `A` quay. Kiểm tra: dải chạy mượt, chậm dần 6-8 giây, dừng ở thẻ
+   có viền sáng, thẻ dưới vạch đúng là game hiện ở màn Result.
+2. Tiếng tách khớp lúc thẻ qua vạch, thưa dần khi chậm lại, có tiếng trúng lúc dừng.
+3. Thử 0 game (không áp dụng được cho đến task 3), 1 game, nhiều game. Quay nhiều lần liên tiếp.
 
 ## Câu hỏi mở cho người dùng
 - Khi game mở thất bại, app nên thoát hay quay lại màn hình quay? (mặc định: quay lại và hiện thông báo)

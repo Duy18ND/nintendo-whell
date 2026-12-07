@@ -1,9 +1,11 @@
 #include "ui.h"
 #include "launcher.h"
+#include "sound.h"
 
 #include <SDL2/SDL_image.h>
 #include <algorithm>
 #include <cinttypes>
+#include <cmath>
 #include <cstdio>
 
 // Task 1: khởi tạo SDL + font hệ thống, màn hình lưới tạm để kiểm tra dữ liệu game.
@@ -42,6 +44,7 @@ bool App::init() {
     if ((IMG_Init(IMG_INIT_JPG) & IMG_INIT_JPG) == 0) {
         std::printf("[ui] IMG_Init JPG loi: %s\n", IMG_GetError());
     }
+    if (!sound_init()) std::printf("[ui] khong co am thanh, van chay tiep\n");
     if (TTF_Init() < 0) {
         std::printf("[ui] TTF_Init loi: %s\n", TTF_GetError());
         return false;
@@ -93,6 +96,7 @@ void App::run() {
 }
 
 void App::shutdown() {
+    wheel_.set_items({});  // giải phóng texture tên của dải trước khi hủy renderer
     clear_name_cache();
     games_free_textures(games_);
     if (font_) {
@@ -111,6 +115,7 @@ void App::shutdown() {
         SDL_DestroyWindow(window_);
         window_ = nullptr;
     }
+    sound_exit();
     TTF_Quit();
     IMG_Quit();
     SDL_Quit();
@@ -142,6 +147,22 @@ void App::refresh_games() {
     }
     if (games_.empty()) grid_sel_ = 0;
     else grid_sel_ = std::min(grid_sel_, static_cast<int>(games_.size()) - 1);
+    reload_wheel_items();  // con trỏ GameEntry* cũ đã hỏng sau khi quét
+}
+
+void App::reload_wheel_items() {
+    // TODO(task 3): chỉ lấy game của folder đang chọn qua folders_resolve.
+    std::vector<GameEntry*> items;
+    items.reserve(games_.size());
+    for (auto& g : games_) items.push_back(&g);
+    wheel_.set_items(std::move(items));
+}
+
+void App::enter_wheel() {
+    refresh_games();  // ARCHITECTURE: quét lại mỗi lần vào màn quay
+    result_error_.clear();
+    spin_active_ = false;
+    screen_ = Screen::Wheel;
 }
 
 void App::handle_input() {
@@ -152,8 +173,44 @@ void App::handle_input() {
         running_ = false;
         return;
     }
+
+    switch (screen_) {
+    case Screen::Wheel:
+        if (spin_active_) return;  // đang quay: bỏ qua mọi nút (trừ +)
+        if (down & HidNpadButton_A) {
+            spin_active_ = wheel_.spin();
+        } else if (down & HidNpadButton_B) {
+            screen_ = Screen::FolderSelect;
+        } else if (down & HidNpadButton_X) {
+            refresh_games();
+        }
+        return;
+
+    case Screen::Result:
+        if (down & HidNpadButton_A) {
+            if (GameEntry* g = wheel_.winner()) {
+                const LaunchResult lr = launcher_launch(g->title_id);
+                if (lr == LaunchResult::Ok) running_ = false;  // TODO(task 4): xác nhận hành vi sau khi launch
+                else result_error_ = launcher_error_text(lr);
+            }
+        } else if (down & HidNpadButton_B) {
+            result_error_.clear();
+            screen_ = Screen::Wheel;
+        }
+        return;
+
+    case Screen::FolderSelect:
+    case Screen::Assign:
+        break;
+    }
+
+    // Lưới tạm (FolderSelect tạm thời)
     if (down & HidNpadButton_X) {
         refresh_games();
+        return;
+    }
+    if (down & HidNpadButton_A) {
+        enter_wheel();
         return;
     }
 
@@ -165,7 +222,16 @@ void App::handle_input() {
     if (down & HidNpadButton_AnyUp) grid_sel_ = std::max(grid_sel_ - kGridCols, 0);
 }
 
-void App::update(double) {
+void App::update(double dt) {
+    if (screen_ == Screen::Wheel || screen_ == Screen::Result) {
+        wheel_.update(dt);
+        if (spin_active_ && wheel_.finished()) {
+            spin_active_ = false;
+            result_error_.clear();
+            screen_ = Screen::Result;
+        }
+        return;
+    }
     const int row = grid_sel_ / kGridCols;
     if (row < grid_scroll_row_) grid_scroll_row_ = row;
     if (row >= grid_scroll_row_ + kGridRows) grid_scroll_row_ = row - kGridRows + 1;
@@ -174,8 +240,71 @@ void App::update(double) {
 void App::render() {
     SDL_SetRenderDrawColor(renderer_, 12, 16, 24, 255);
     SDL_RenderClear(renderer_);
-    render_debug_grid();
+    switch (screen_) {
+    case Screen::Wheel:
+        draw_text("Vòng quay", 40, 20, kWhite);
+        if (!status_.empty()) draw_text(status_, 900, 20, kDim);
+        wheel_.render(renderer_, font_);
+        draw_footer(spin_active_ ? "Đang quay..." : "A Quay    B Quay lại    X Làm mới    + Thoát");
+        break;
+    case Screen::Result:
+        render_result();
+        break;
+    case Screen::FolderSelect:
+    case Screen::Assign:
+        render_debug_grid();
+        break;
+    }
     SDL_RenderPresent(renderer_);
+}
+
+void App::render_result() {
+    wheel_.render(renderer_, font_);
+
+    // Nền mờ phía sau thẻ trúng.
+    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 170);
+    SDL_Rect full{0, 0, kScreenW, kScreenH};
+    SDL_RenderFillRect(renderer_, &full);
+
+    GameEntry* g = wheel_.winner();
+    if (!g) return;
+
+    // Thẻ trúng phóng to ~1.3x, viền sáng nhấp nháy nhẹ.
+    const int cw = 260, ch = 300;
+    SDL_Rect card{(kScreenW - cw) / 2, 150, cw, ch};
+    SDL_SetRenderDrawColor(renderer_, 30, 36, 50, 255);
+    SDL_RenderFillRect(renderer_, &card);
+    const double pulse = 0.65 + 0.35 * std::sin(static_cast<double>(SDL_GetTicks64()) / 1000.0 * 4.0);
+    SDL_SetRenderDrawColor(renderer_, kAccent.r, kAccent.g, kAccent.b, static_cast<Uint8>(255 * pulse));
+    for (int i = 0; i < 3; ++i) {
+        SDL_Rect b{card.x - i, card.y - i, card.w + 2 * i, card.h + 2 * i};
+        SDL_RenderDrawRect(renderer_, &b);
+    }
+    const int is = 166;  // 128 * 1.3
+    SDL_Rect icon{card.x + (cw - is) / 2, card.y + 24, is, is};
+    games_ensure_texture(renderer_, *g, kIconSize);
+    if (g->icon) {
+        SDL_RenderCopy(renderer_, g->icon, nullptr, &icon);
+    } else {
+        SDL_SetRenderDrawColor(renderer_, 44, 52, 70, 255);
+        SDL_RenderFillRect(renderer_, &icon);
+    }
+
+    // Tên game lớn bên dưới (task 5 đổi sang font cỡ lớn).
+    if (font_ && !g->name.empty()) {
+        if (SDL_Surface* s = TTF_RenderUTF8_Blended_Wrapped(font_, g->name.c_str(), kWhite, 900)) {
+            SDL_Texture* t = SDL_CreateTextureFromSurface(renderer_, s);
+            SDL_Rect dst{(kScreenW - s->w) / 2, card.y + ch + 24, s->w, s->h};
+            SDL_FreeSurface(s);
+            if (t) {
+                SDL_RenderCopy(renderer_, t, nullptr, &dst);
+                SDL_DestroyTexture(t);
+            }
+        }
+    }
+    if (!result_error_.empty()) draw_text(result_error_, 40, card.y + ch + 90, SDL_Color{255, 120, 110, 255});
+
+    draw_footer("A Mở game    B Quay lại    + Thoát");
 }
 
 void App::render_debug_grid() {
@@ -231,7 +360,7 @@ void App::render_debug_grid() {
         draw_text(buf, 40, kGridTop + kGridRows * kCellH + 2, kDim);
     }
 
-    draw_footer("X Làm mới    + Thoát");
+    draw_footer("A Vòng quay    X Làm mới    + Thoát");
 }
 
 void App::draw_text(const std::string& text, int x, int y, SDL_Color color) {

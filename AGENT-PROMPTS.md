@@ -48,7 +48,7 @@ Chạy `make` đến khi sạch, cập nhật STATUS.md, commit.
 ## Task 2: Sonnet 5.5 medium, dải thẻ
 ```
 Đọc AGENTS.md, ARCHITECTURE.md, STATUS.md. Làm wheel.cpp đúng interface CaseWheel:
-dải thẻ ngang kiểu case opening, KHÔNG âm thanh. Thẻ gồm icon + tên game.
+dải thẻ ngang kiểu case opening, tiếng tách tự tổng hợp (không dùng asset bên thứ ba). Thẻ gồm icon + tên game.
 Lặp danh sách 30-60 lần, vạch chỉ ở giữa, chọn winner trước bằng randomGet64,
 thẻ trúng gần cuối dải, độ lệch ngẫu nhiên trong thẻ, easing-out 6-8 giây.
 Trường hợp 1 game vẫn quay, 0 game hiện thông báo. Chỉ vẽ thẻ nằm trong màn hình.
@@ -82,7 +82,7 @@ Chạy `make` đến khi sạch, commit.
 ```
 Đọc AGENTS.md, ARCHITECTURE.md, DESIGN-UI.md, STATUS.md. Chỉ sửa giao diện theo
 DESIGN-UI.md: ui.cpp, phần vẽ của wheel.cpp, thư mục romfs/. Không đổi logic
-đọc game, folder, launcher. Không dùng asset Valve/CS2, không âm thanh.
+đọc game, folder, launcher. Không dùng asset Valve/CS2. Âm thanh chỉ dùng sound.cpp có sẵn.
 Font phải có glyph tiếng Việt và có giấy phép cho phép phân phối (ví dụ OFL).
 Cuối cùng viết README.md (cách build, cài, dùng) và TESTING.md (checklist test
 trên máy: không có game, 1 game, nhiều game, JSON hỏng, game mới cài, game đã xóa,

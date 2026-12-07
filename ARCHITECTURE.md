@@ -3,7 +3,7 @@
 ## 1. Mục tiêu
 - Đọc toàn bộ game đang cài, hiển thị icon + tên.
 - Chia folder (do app tự quản lý vì Switch không có folder gốc).
-- Chọn folder, bấm A: dải thẻ ngang chạy qua vạch giữa rồi dừng ở game trúng (kiểu case opening, không âm thanh).
+- Chọn folder, bấm A: dải thẻ ngang chạy qua vạch giữa rồi dừng ở game trúng (kiểu case opening, có tiếng tách tự tổng hợp).
 - Mở game trúng.
 - Game mới cài hoặc đã xóa tự cập nhật nhờ quét lại danh sách mỗi lần mở app, mỗi lần vào màn hình quay và khi bấm nút làm mới.
 
@@ -25,6 +25,7 @@ Nút `X` ở mọi màn hình: làm mới danh sách game. `+` thoát app.
 | `folders.h/.cpp` | Đọc/ghi `folders.json`, phân nhóm game, nhóm "Chưa phân loại" |
 | `wheel.h/.cpp` | Máy trạng thái và vẽ dải thẻ case-opening |
 | `launcher.h/.cpp` | Mở game theo title ID |
+| `sound.h/.cpp` | Tổng hợp và phát tiếng tách / tiếng trúng (SDL audio queue) |
 | `ui.h/.cpp` | Điều phối màn hình, nhập liệu Joy-Con, vẽ chung (font, nút gợi ý) |
 | `main.cpp` | Khởi tạo/giải phóng libnx + SDL2, vòng lặp chính |
 
@@ -74,7 +75,7 @@ public:
     GameEntry* winner() const;
 };
 ```
-Thiết kế: dải = danh sách lặp 30-60 lần, thẻ trúng đặt gần cuối, cộng độ lệch ngẫu nhiên trong thẻ. Chỉ vẽ thẻ nằm trong màn hình. Trường hợp 1 game: vẫn quay (lặp một game). Trường hợp 0 game: hiện thông báo.
+Thiết kế: dải = danh sách lặp 30-60 lần (giới hạn 60-110 thẻ, xem STATUS.md), thẻ trúng đặt gần cuối, cộng độ lệch ngẫu nhiên trong thẻ. Chỉ vẽ thẻ nằm trong màn hình. Trường hợp 1 game: vẫn quay (lặp một game). Trường hợp 0 game: hiện thông báo.
 
 ### launcher
 ```cpp

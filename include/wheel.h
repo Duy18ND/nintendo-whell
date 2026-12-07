@@ -2,11 +2,14 @@
 #include "games.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
+#include <unordered_map>
 #include <vector>
 
-// Dải thẻ ngang kiểu "case opening". KHÔNG có âm thanh.
+// Dải thẻ ngang kiểu "case opening". Có tiếng "tách" tự tổng hợp (sound.h) khi thẻ qua vạch.
 class CaseWheel {
 public:
+    // Gọi lại sau mỗi lần games_refresh (con trỏ cũ hỏng). Không gọi khi đang quay.
+    // Gọi set_items({}) trước khi hủy renderer để giải phóng texture tên.
     void set_items(std::vector<GameEntry*> items);
     bool spin();                       // false nếu không có game. Chọn winner trước bằng randomGet64.
     void update(double dt_seconds);    // easing-out, tổng 6-8 giây
@@ -16,6 +19,11 @@ public:
 
 private:
     enum class State { Idle, Spinning, Finished };
+
+    void build_strip();
+    SDL_Texture* name_texture(SDL_Renderer* r, TTF_Font* font, const GameEntry& g);
+    void clear_name_cache();
+
     State state_ = State::Idle;
     std::vector<GameEntry*> items_;
     GameEntry* winner_ = nullptr;
@@ -24,5 +32,10 @@ private:
     double start_offset_ = 0.0;
     double end_offset_ = 0.0;
     double offset_ = 0.0;
-    int repeats_ = 40;     // số lần lặp danh sách trong dải
+    int repeats_ = 40;     // số lần lặp danh sách trong dải (khi danh sách ngắn)
+
+    std::vector<int> strip_;     // chỉ số vào items_ cho từng thẻ trên dải
+    int target_ = 0;             // vị trí thẻ trúng trên dải
+    long last_card_ = 0;         // thẻ đang nằm dưới vạch ở khung trước (để phát tiếng tách)
+    std::unordered_map<u64, SDL_Texture*> name_cache_;
 };

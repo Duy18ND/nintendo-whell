@@ -6,7 +6,7 @@ Màn hình logic 1280x720. Thiết kế cho chơi cầm tay (chữ đủ lớn) 
 - Nền tối, gần như đen xanh, một màu nhấn duy nhất (đề xuất cam hoặc cyan, chọn một).
 - Khung thẻ tự vẽ: hình chữ nhật bo góc, viền màu theo folder. KHÔNG dùng asset của Valve/CS2.
 - Font sans-serif đậm cho tên game, nhạt cho gợi ý nút. Hỗ trợ tiếng Việt có dấu (kiểm tra font có glyph).
-- Không có âm thanh.
+- Âm thanh: tiếng "tách" tự tổng hợp khi thẻ qua vạch, tiếng trúng khi dừng (sound.cpp). Không dùng asset âm thanh bên thứ ba.
 
 ## Màn hình 1: FolderSelect
 - Danh sách folder dọc ở giữa, mục đang chọn phóng to nhẹ và có viền sáng.

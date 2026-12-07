@@ -30,6 +30,14 @@ private:
     // Màn hình lưới tạm thời (task 1): kiểm tra dữ liệu game. Task 3 thay bằng FolderSelect thật.
     void render_debug_grid();
 
+    // Task 2: màn quay + kết quả. Tạm thời quay trên toàn bộ game (task 3 đổi sang theo folder).
+    void enter_wheel();
+    void reload_wheel_items();
+    void render_result();
+
+    bool spin_active_ = false;    // đã bấm quay, chưa chuyển sang Result
+    std::string result_error_;    // lỗi mở game hiện ở màn Result
+
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     TTF_Font* font_ = nullptr;
