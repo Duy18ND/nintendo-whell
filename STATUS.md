@@ -1,6 +1,6 @@
 # STATUS
 
-Cập nhật lần cuối: task 2 (dải thẻ + âm thanh). Chưa test trên máy thật.
+Cập nhật lần cuối: task 3 (folder). Chưa test trên máy thật.
 Cách chia task và model: xem AGENT-PROMPTS.md.
 
 ## Cách build
@@ -69,9 +69,26 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
       "Chua ho tro mo game" đến task 4), `B` về màn quay.
 - [x] Vào màn quay và bấm `X` đều quét lại game rồi `set_items` lại (con trỏ cũ hỏng sau khi quét).
 
+### Task 3 (folder)
+- [x] `folders.cpp`: parser JSON tự viết (chỉ nhận object -> mảng chuỗi hex 16 ký tự, hỗ trợ escape và
+      `\uXXXX` kể cả surrogate). Sai cấu trúc ở đâu cũng = hỏng: store rỗng, `folders_load` trả false.
+      File hỏng không bị ghi đè âm thầm: lần ghi đầu đổi tên nó thành `folders.json.bak`. Ghi qua `.tmp`
+      rồi rename. Không dùng `switch-libjson-c` để khỏi thêm thư viện.
+- [x] Đã test trên PC (g++ của MSYS2 devkitPro, header giả cho libnx/SDL): dữ liệu hợp lệ, tên có dấu,
+      emoji, 14 kiểu file hỏng, round-trip escape, gán / gỡ / resolve, game đã xóa vẫn giữ ID. Tất cả qua.
+      Test nằm ngoài repo, chưa đưa vào project.
+- [x] **`kUnassigned` chốt là `"Chưa phân loại"` (có dấu), khớp ARCHITECTURE.md.** Đây là folder ảo,
+      không bao giờ ghi vào JSON (khóa trùng tên trong file bị bỏ qua), nên không ảnh hưởng dữ liệu đã lưu.
+- [x] FolderSelect: danh sách folder + số game, `A` vào màn quay, `Y` sang Assign, `-` bấm 2 lần để xóa
+      folder (game trong đó về Chưa phân loại), `X` làm mới. "Chưa phân loại" chỉ hiện khi còn game chưa gán.
+- [x] Assign: trái = game (icon 48 + tên + folder hiện tại), phải = folder + "Chưa phân loại (bỏ khỏi
+      folder)" + "Tạo folder mới" (bàn phím ảo swkbd, tối đa 32 ký tự). `L`/`R` lật trang. Gán xong tự lưu
+      và nhảy xuống game tiếp theo.
+- [x] Làm mới: khi mở app, khi vào màn quay, khi bấm `X` (mọi màn trừ Result, không khi đang quay).
+      Sau mỗi lần quét: dựng lại danh sách folder và `set_items` lại cho dải.
+- [x] Bỏ lưới tạm của task 1. `draw_text` có cache texture (quá 300 thì xóa hết).
+
 ## Lệch giữa tài liệu và code (đã biết)
-- `kUnassigned` trong `include/folders.h` là `"Chua phan loai"` (không dấu), ARCHITECTURE.md ghi
-  `"Chưa phân loại"`. Task 3 phải chốt một bản và sửa cho khớp.
 - **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
   Lý do: hằng số nút có trong header libnx (`HidNpadButton_*`), còn số nút SDL trên Switch chỉ có
   trong ví dụ, không có định nghĩa chính thức. Vì vậy `SDL_Init` chỉ bật `SDL_INIT_VIDEO`.
@@ -91,7 +108,6 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
   đơn giản nên tự viết parser tối giản cũng được; nếu dùng libjson-c thì thêm vào Makefile.
 
 ## Việc cần làm
-- [ ] Task 3: folders.cpp + JSON, màn FolderSelect + Assign, làm mới khi vào màn quay
 - [ ] Task 4: launcher.cpp
 - [ ] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
 - [ ] Task 6: review cuối
@@ -109,6 +125,7 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Tên + icon | `nsGetApplicationControlData` (Source_Storage) | Header OK | Icon size = `actual_size - sizeof(NacpStruct)`, theo ví dụ `app_controldata` |
 | Ngôn ngữ tên | `nsGetApplicationDesiredLanguage`, dự phòng `nacpGetLanguageEntry` | Header OK | |
 | Font | `plInitialize(PlServiceType_User)` + `plGetSharedFontByType(Standard)` | **TODO(verify)** | Font hệ thống có thể thiếu dấu tiếng Việt (chữ "Làm mới", "Đang quét"). Task 5 thay bằng font romfs |
+| Bàn phím ảo | `swkbdCreate` / `swkbdShow` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo được folder |
 | Mở game | Chưa biết hàm | **Thấp** | Task 4: đọc Sphaira và nx-hbmenu |
 | Số ngẫu nhiên | `randomGet64` | Header OK, đã dùng | `switch/kernel/random.h` |
 | Âm thanh | SDL2 audio (`SDL_OpenAudioDevice`, `SDL_QueueAudio`) | **TODO(verify)** | Độ trễ tiếng tách so với hình, âm lượng trên loa máy/TV. Có cần `SDL_HINT_AUDIO_*` riêng cho Switch không |
@@ -125,7 +142,16 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 1. Lưới game -> `A` vào màn quay -> `A` quay. Kiểm tra: dải chạy mượt, chậm dần 6-8 giây, dừng ở thẻ
    có viền sáng, thẻ dưới vạch đúng là game hiện ở màn Result.
 2. Tiếng tách khớp lúc thẻ qua vạch, thưa dần khi chậm lại, có tiếng trúng lúc dừng.
-3. Thử 0 game (không áp dụng được cho đến task 3), 1 game, nhiều game. Quay nhiều lần liên tiếp.
+3. Thử folder 1 game, folder nhiều game, quay nhiều lần liên tiếp.
+
+## Cách test task 3
+1. Lần đầu chỉ có "Chưa phân loại". `Y` -> Phải -> "Tạo folder mới" -> nhập tên -> gán vài game.
+2. Thoát, mở lại: folder còn nguyên, `sdmc:/switch/wheel/folders.json` đúng dạng.
+3. Sửa tay folders.json cho hỏng -> mở app: có thông báo, không crash; gán 1 game -> có `folders.json.bak`.
+4. Xóa 1 game đã gán -> `X`: game biến khỏi folder, ID vẫn trong JSON; cài lại -> về đúng folder.
+5. Cài game mới -> `X`: game hiện ở "Chưa phân loại".
+6. Folder rỗng -> `A`: màn quay hiện "Folder này chưa có game".
+7. `-` hai lần để xóa folder.
 
 ## Câu hỏi mở cho người dùng
 - Khi game mở thất bại, app nên thoát hay quay lại màn hình quay? (mặc định: quay lại và hiện thông báo)
