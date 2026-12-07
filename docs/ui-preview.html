@@ -1,1212 +1,970 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Switch Game Wheel — UI/UX Interactive Demo (1280x720)</title>
-  <style>
-    @font-face {
-      font-family: 'Be Vietnam Pro';
-      src: url('../romfs/fonts/BeVietnamPro-Regular.ttf') format('truetype');
-      font-weight: 400;
-      font-style: normal;
-    }
-    @font-face {
-      font-family: 'Be Vietnam Pro';
-      src: url('../romfs/fonts/BeVietnamPro-Bold.ttf') format('truetype');
-      font-weight: 700;
-      font-style: normal;
-    }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Wheel · UI preview 1280×720</title>
+<!--
+  Preview giao diện để duyệt trên PC trước khi port sang SDL2 (ui.cpp, wheel.cpp).
+  Mở trực tiếp bằng trình duyệt được; nhưng để nạp font Be Vietnam Pro từ ../romfs/fonts
+  nên chạy server tĩnh ở thư mục gốc repo:   python -m http.server 8000
+  rồi mở  http://localhost:8000/docs/ui-preview.html
+  (Chrome chặn font qua file:// do CORS; khi đó preview tự dùng font hệ thống và báo trên thanh công cụ.)
 
-    :root {
-      --bg: #0a0f1a;
-      --bar: #0d1424;
-      --panel: #0f1727;
-      --row: #131c2e;
-      --row-sel: #192740;
-      --border: #22304c;
-      --border-soft: #1c2840;
-      --white: #f2f6fc;
-      --soft: #c2cee0;
-      --dim: #8492aa;
-      --accent: #00d4ff;
-      --accent-dark: #08121e;
-      --error: #ff7276;
-      --error-bg: rgba(46, 20, 28, 0.96);
-    }
+  Nguyên tắc để port trung thực sang SDL2:
+  - Không backdrop-filter / blur thời gian thực. Kính = màu tối xanh sapphire có alpha + viền 1 px.
+  - Mép mờ dải thẻ = alpha từng thẻ theo khoảng cách tới vạch (SDL_SetTextureAlphaMod), không dùng mask.
+  - Thẻ qua vạch: nhô + phóng nhẹ + sáng hơn = dst rect + SDL_SetTextureColorMod.
+  - Hào quang, gradient mép, đốm bokeh = texture tĩnh vẽ sẵn một lần, xoay bằng SDL_RenderCopyEx.
+  - Easing dùng chung: easeOutQuart (dải), spring overshoot (con trỏ, thẻ trúng), easeOutCubic (chuyển màn).
+-->
+<style>
+  @font-face { font-family: 'BVP'; src: url('../romfs/fonts/BeVietnamPro-Regular.ttf') format('truetype'); font-weight: 400; }
+  @font-face { font-family: 'BVP'; src: url('../romfs/fonts/BeVietnamPro-Bold.ttf') format('truetype'); font-weight: 700; }
 
-    * { box-sizing: border-box; user-select: none; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      background: #050810;
-      color: var(--white);
-      font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      padding: 18px;
-    }
+  :root {
+    /* Token thiết kế: port thẳng sang hằng số SDL_Color trong ui.cpp */
+    --accent: #00D8FF;           /* {0,216,255} */
+    --gold: #FFD447;             /* {255,212,71} */
+    --coral: #FF7A6B;            /* lỗi */
+    --text: #F4F7FF;
+    --dim: #AEBBD6;
+    --glass: rgba(9, 22, 52, 0.72);        /* kính tối xanh sapphire */
+    --glass-strong: rgba(7, 17, 40, 0.84);
+    --glass-line: rgba(170, 205, 255, 0.16);
+    --row: rgba(255, 255, 255, 0.04);
+    --r-panel: 20px;
+    --r-row: 14px;
+    --r-card: 14px;
+    --spring: cubic-bezier(.34, 1.56, .64, 1);
+    --out: cubic-bezier(.22, 1, .36, 1);
+    --font: 'BVP', 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif;
+  }
 
-    .toolbar {
-      width: min(1280px, 100%);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      font-size: 13px;
-      color: var(--dim);
-    }
-    .toolbar-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-    .tb-btn {
-      background: #121b2e;
-      color: var(--soft);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 12px;
-      font: 700 13px 'Be Vietnam Pro', sans-serif;
-      cursor: pointer;
-      transition: 120ms ease;
-    }
-    .tb-btn:hover { border-color: var(--accent); color: var(--white); }
-    .tb-btn.active {
-      background: rgba(0, 212, 255, 0.14);
-      border-color: var(--accent);
-      color: var(--accent);
-    }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #05070d; color: var(--text); font-family: var(--font);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
 
-    .stage-wrap {
-      width: min(1280px, 100%);
-      aspect-ratio: 16 / 9;
-      position: relative;
-      border-radius: 18px;
-      overflow: hidden;
-      border: 2px solid #1b2740;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
-    }
+  /* ---------------- Thanh công cụ (ngoài khung 1280×720) ---------------- */
+  .toolbar {
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+    padding: 8px 14px; background: #0b0f19; border-bottom: 1px solid #1a2233; font-size: 12.5px;
+  }
+  .tb-group { display: flex; align-items: center; gap: 4px; }
+  .tb-label { color: #6f7d99; margin-right: 2px; }
+  .tb-btn {
+    font: inherit; color: #c9d3e8; background: #141b2a; border: 1px solid #222c40;
+    border-radius: 7px; padding: 5px 9px; cursor: pointer; line-height: 1;
+  }
+  .tb-btn:hover { border-color: #33415e; color: #fff; }
+  .tb-btn.active { background: rgba(0, 216, 255, .14); border-color: var(--accent); color: #fff; }
+  .tb-thumb {
+    width: 44px; height: 25px; border-radius: 6px; border: 2px solid transparent; cursor: pointer;
+    background-size: cover; background-position: center; padding: 0;
+  }
+  .tb-thumb.active { border-color: var(--accent); }
+  .tb-note { color: #6f7d99; }
+  .tb-note b { color: #c9d3e8; font-weight: 400; }
+  .tb-ok { color: #34d399; }
+  .tb-warn { color: #ffb84d; }
 
-    .screen {
-      width: 1280px;
-      height: 720px;
-      transform-origin: top left;
-      background: var(--bg);
-      position: relative;
-      overflow: hidden;
-    }
+  /* ---------------- Sân khấu + khung 1280×720 ---------------- */
+  .stage { flex: 1; display: grid; place-items: center; overflow: auto; padding: 12px; }
+  .stage.one { place-items: start center; }
+  .frame { position: relative; flex: none; }
+  .screen {
+    position: absolute; left: 0; top: 0; width: 1280px; height: 720px; overflow: hidden;
+    transform-origin: 0 0; background: #0a1226; border-radius: 4px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .55);
+    user-select: none;
+  }
 
-    /* Header & Footer matching ui.cpp exact geometry */
-    .header {
-      position: absolute;
-      inset: 0 0 auto 0;
-      height: 74px;
-      background: var(--bar);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 36px;
-      z-index: 10;
-    }
-    .header-left { display: flex; align-items: center; gap: 13px; }
-    .header-bar { width: 5px; height: 30px; border-radius: 2px; background: var(--accent); }
-    .header-title { font-size: 26px; font-weight: 700; color: var(--white); letter-spacing: -0.01em; }
-    .status-pill {
-      height: 34px;
-      padding: 0 15px;
-      border-radius: 17px;
-      background: var(--row);
-      border: 1px solid var(--border);
-      color: var(--soft);
-      font-size: 16px;
-      display: flex;
-      align-items: center;
-    }
-    .status-pill.warn { background: var(--error-bg); border-color: var(--error); color: var(--error); }
+  .bg {
+    position: absolute; left: -16px; top: -16px; width: 1312px; height: 752px;
+    background-size: cover; background-position: center; opacity: 0;
+    transition: opacity 220ms linear, transform 480ms var(--out);
+  }
+  .bg.on { opacity: 1; }
+  .scrim-top, .scrim-bot { position: absolute; left: 0; right: 0; pointer-events: none; }
+  .scrim-top { top: 0; height: 120px; background: linear-gradient(rgba(3, 10, 26, .40), rgba(3, 10, 26, 0)); }
+  .scrim-bot { bottom: 0; height: 120px; background: linear-gradient(rgba(3, 10, 26, 0), rgba(3, 10, 26, .42)); }
+  canvas.layer { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #ui { position: absolute; inset: 0; }
+  .scene { position: absolute; inset: 0; }
+  .scene.enter { animation: sceneIn 170ms cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes sceneIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
-    .footer {
-      position: absolute;
-      inset: auto 0 0 0;
-      height: 58px;
-      background: var(--bar);
-      border-top: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 36px;
-      z-index: 25;
-    }
-    .hints { display: flex; align-items: center; gap: 18px; }
-    .hint { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-    .hint-dot { width: 4px; height: 4px; border-radius: 50%; background: #3c4e6c; }
-    .badge {
-      min-width: 26px;
-      height: 26px;
-      padding: 0 8px;
-      border-radius: 13px;
-      background: #d8e2f0;
-      color: var(--accent-dark);
-      font-size: 14px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .badge.primary { background: var(--accent); }
-    .hint-label { font-size: 17px; color: var(--soft); }
-    .hint-label.primary { color: var(--white); }
+  /* ---------------- Thành phần chung ---------------- */
+  .glass {
+    position: absolute; background: var(--glass); border: 1px solid var(--glass-line);
+    border-radius: var(--r-panel); box-shadow: 0 12px 32px rgba(0, 6, 20, .35);
+  }
+  .pill {
+    position: absolute; height: 44px; display: flex; align-items: center; gap: 10px;
+    padding: 0 16px 0 7px; border-radius: 999px; background: var(--glass);
+    border: 1px solid var(--glass-line); font-size: 17px; text-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  }
+  .pill img { width: 30px; height: 30px; border-radius: 9px; display: block; }
+  .pill .app { font-weight: 700; }
+  .pill .sep { width: 1px; height: 18px; background: var(--glass-line); }
+  .pill .ctx { color: var(--text); display: flex; align-items: center; gap: 8px; max-width: 520px; }
+  .pill .ctx span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { right: 28px; top: 22px; padding: 0 16px; color: var(--dim); font-size: 15px; }
+  .title { left: 28px; top: 22px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, .08); }
 
-    .view {
-      position: absolute;
-      inset: 74px 0 58px 0;
-      opacity: 1;
-      transition: opacity 160ms ease;
-    }
+  .footer {
+    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+    height: 40px; display: flex; align-items: center; gap: 18px; padding: 0 18px 0 10px;
+    border-radius: 999px; background: var(--glass-strong); border: 1px solid var(--glass-line);
+    font-size: 15px; white-space: nowrap;
+  }
+  .hint { display: flex; align-items: center; gap: 7px; color: var(--text); cursor: pointer; }
+  .hint .k {
+    min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; display: grid; place-items: center;
+    background: #E9EEF8; color: #0B1630; font-weight: 700; font-size: 12.5px;
+  }
+  .hint.primary .k { background: var(--accent); color: #051424; }
+  .hint.busy { color: var(--accent); cursor: default; }
 
-    /* Screen 1: FolderSelect */
-    .folder-list-wrap {
-      position: absolute;
-      left: 244px;
-      top: 18px;
-      width: 792px;
-    }
-    .section-eyebrow {
-      margin: 0 0 14px 16px;
-      font-size: 15px;
-      letter-spacing: 0.06em;
-      color: var(--dim);
-    }
-    .folder-row {
-      width: 760px;
-      height: 60px;
-      margin: 0 auto 14px auto;
-      background: var(--row);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      display: flex;
-      align-items: center;
-      padding: 0 18px 0 14px;
-      cursor: pointer;
-      transition: all 140ms ease;
-    }
-    .folder-row.sel {
-      width: 792px;
-      height: 68px;
-      margin-top: -4px;
-      margin-bottom: 10px;
-      background: var(--row-sel);
-      border: 2px solid var(--accent);
-      border-radius: 14px;
-      box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.15);
-      padding-right: 16px;
-    }
-    .f-strip { width: 6px; height: 30px; border-radius: 3px; margin-right: 14px; flex-shrink: 0; }
-    .folder-row.sel .f-strip { height: 38px; }
-    .f-name { font-size: 20px; font-weight: 700; color: var(--soft); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .folder-row.sel .f-name { color: var(--white); }
-    .f-count {
-      min-width: 112px;
-      height: 32px;
-      border-radius: 16px;
-      background: #0e1523;
-      border: 1px solid var(--border-soft);
-      color: var(--dim);
-      font-size: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .folder-row.sel .f-count {
-      background: rgba(0, 212, 255, 0.11);
-      border-color: rgba(0, 212, 255, 0.5);
-      color: var(--accent);
-    }
-    .f-chev { color: var(--accent); font-size: 20px; font-weight: 700; margin-left: 14px; width: 12px; }
+  .toast {
+    position: absolute; left: 50%; top: 80px; transform: translate(-50%, -6px); opacity: 0;
+    padding: 9px 18px; border-radius: 999px; background: var(--glass-strong); border: 1px solid var(--glass-line);
+    font-size: 15px; transition: opacity 180ms, transform 180ms var(--out); pointer-events: none; white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-    .delete-banner {
-      position: absolute;
-      left: 244px;
-      bottom: 12px;
-      width: 792px;
-      height: 40px;
-      border-radius: 10px;
-      background: var(--error-bg);
-      border: 1px solid var(--error);
-      color: var(--error);
-      font-size: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
+  /* ---------------- FolderSelect ---------------- */
+  .fs { left: 430px; top: 96px; width: 420px; padding: 18px 16px 16px; }
+  .panel-title { display: flex; align-items: baseline; justify-content: space-between; padding: 0 6px 12px; }
+  .panel-title b { font-size: 21px; }
+  .panel-title span { color: var(--dim); font-size: 14px; }
+  .fs-row {
+    position: relative; height: 54px; margin-top: 8px; display: flex; align-items: center; gap: 14px;
+    padding: 0 14px 0 18px; border-radius: var(--r-row); background: var(--row);
+    border: 2px solid transparent; font-size: 19px; color: var(--dim); cursor: pointer;
+    transition: transform 300ms var(--spring), background-color 160ms, border-color 160ms, color 160ms;
+  }
+  .fs-row:first-of-type { margin-top: 0; }
+  .fs-row .name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fs-row .count {
+    font-size: 14px; padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, .08); color: var(--dim);
+  }
+  .fs-row::before {
+    content: ''; position: absolute; left: 6px; top: 50%; width: 4px; height: 22px; margin-top: -11px;
+    border-radius: 2px; background: var(--gold); transform: scaleY(0); transition: transform 240ms var(--spring);
+  }
+  .fs-row.sel {
+    transform: scale(1.04); background: rgba(0, 216, 255, .13); border-color: var(--accent);
+    color: var(--text); font-weight: 700; box-shadow: 0 0 22px rgba(0, 216, 255, .22);
+  }
+  .fs-row.sel::before { transform: scaleY(1); }
+  .fs-row.sel .count { background: var(--accent); color: #051424; font-weight: 700; }
+  .fs-row.danger { border-color: var(--coral); background: rgba(255, 122, 107, .14); }
+  .fs-warn { margin: 12px 6px 0; color: var(--coral); font-size: 14px; }
+  .fs-empty { padding: 26px 8px 10px; color: var(--dim); font-size: 17px; text-align: center; line-height: 1.5; }
 
-    /* Screen 2: Wheel */
-    .wheel-tag {
-      position: absolute;
-      left: 50%;
-      top: 46px;
-      transform: translateX(-50%);
-      width: 520px;
-      height: 44px;
-      border-radius: 22px;
-      background: var(--panel);
-      border: 1px solid rgba(0, 212, 255, 0.5);
-      display: flex;
-      align-items: center;
-      padding: 0 20px;
-      gap: 12px;
-    }
-    .wheel-tag-dot { width: 12px; height: 12px; border-radius: 6px; flex-shrink: 0; }
-    .wheel-tag-name { font-size: 20px; font-weight: 700; color: var(--white); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .wheel-tag-cnt { font-size: 16px; color: var(--dim); }
+  /* ---------------- Wheel ---------------- */
+  .band {
+    position: absolute; left: 190px; width: 900px; top: 148px; height: 250px; border-radius: 28px;
+    background: linear-gradient(90deg, rgba(7, 17, 40, 0) 0%, rgba(7, 17, 40, .58) 24%, rgba(7, 17, 40, .58) 76%, rgba(7, 17, 40, 0) 100%);
+  }
+  .card {
+    position: absolute; left: 0; top: 0; width: 164px; height: 214px; border-radius: var(--r-card);
+    background: rgba(10, 24, 54, .9); border: 2px solid; padding: 16px 16px 0; will-change: transform, opacity;
+  }
+  .icon {
+    width: 128px; height: 128px; border-radius: 12px; display: grid; place-items: center; overflow: hidden;
+    font-weight: 700; font-size: 22px; letter-spacing: .5px; color: rgba(255, 255, 255, .92);
+    text-shadow: 0 2px 6px rgba(0, 0, 0, .35);
+  }
+  .cname {
+    margin-top: 10px; font-size: 15px; font-weight: 700; line-height: 1.3; text-align: center;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .card.win { box-shadow: 0 0 0 2px var(--gold), 0 0 26px rgba(255, 212, 71, .55); }
+  .needle { position: absolute; left: 638px; top: 138px; width: 4px; height: 270px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 12px rgba(0, 216, 255, .8); }
+  .tri { position: absolute; left: 640px; width: 0; height: 0; border-left: 13px solid transparent; border-right: 13px solid transparent; transform: translateX(-50%); }
+  .tri.top { top: 126px; border-top: 16px solid var(--accent); }
+  .tri.bot { top: 398px; border-bottom: 16px solid var(--accent); }
+  .gem { position: absolute; left: 634px; top: 110px; width: 12px; height: 12px; background: var(--gold); transform: rotate(45deg); border-radius: 2px; box-shadow: 0 0 10px rgba(255, 212, 71, .8); }
+  .flash {
+    position: absolute; left: 640px; top: 273px; width: 220px; height: 300px; margin: -150px 0 0 -110px;
+    background: radial-gradient(closest-side, rgba(0, 216, 255, .42), rgba(0, 216, 255, 0)); opacity: 0; pointer-events: none;
+  }
+  .flash.go { animation: flash 150ms ease-out; }
+  @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
+  .cta {
+    position: absolute; left: 50%; top: 432px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+    padding: 9px 18px 9px 10px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-line);
+    font-size: 17px; cursor: pointer; transition: opacity 160ms;
+  }
+  .cta .k { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #051424; font-weight: 700; font-size: 14px; }
+  .cta.hide { opacity: 0; pointer-events: none; }
+  .empty { left: 390px; top: 196px; width: 500px; padding: 34px 30px; text-align: center; }
+  .empty b { display: block; font-size: 24px; margin-bottom: 10px; }
+  .empty span { color: var(--dim); font-size: 16px; line-height: 1.5; }
 
-    .band {
-      position: absolute;
-      left: 0;
-      top: 132px;
-      width: 1280px;
-      height: 276px;
-      background: #0e1524;
-      border-top: 1px solid #202e48;
-      border-bottom: 1px solid #202e48;
-      overflow: hidden;
-    }
-    .strip-canvas { position: absolute; inset: 0; }
-    .wheel-fade-l, .wheel-fade-r {
-      position: absolute;
-      top: 0;
-      width: 180px;
-      height: 100%;
-      pointer-events: none;
-      z-index: 4;
-    }
-    .wheel-fade-l { left: 0; background: linear-gradient(90deg, #0a0f1a 0%, rgba(10,15,26,0) 100%); }
-    .wheel-fade-r { right: 0; background: linear-gradient(270deg, #0a0f1a 0%, rgba(10,15,26,0) 100%); }
+  /* ---------------- Result ---------------- */
+  .dim { position: absolute; inset: 0; background: rgba(3, 8, 22, .52); animation: fadeIn 180ms ease-out both; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .halo {
+    position: absolute; left: 640px; top: 290px; width: 560px; height: 560px; margin: -280px 0 0 -280px; border-radius: 50%;
+    background: conic-gradient(from 0deg,
+      rgba(0, 216, 255, 0) 0deg, rgba(0, 216, 255, .42) 22deg, rgba(0, 216, 255, 0) 44deg,
+      rgba(255, 212, 71, 0) 90deg, rgba(255, 212, 71, .38) 112deg, rgba(255, 212, 71, 0) 134deg,
+      rgba(0, 216, 255, 0) 180deg, rgba(0, 216, 255, .42) 202deg, rgba(0, 216, 255, 0) 224deg,
+      rgba(255, 212, 71, 0) 270deg, rgba(255, 212, 71, .38) 292deg, rgba(255, 212, 71, 0) 314deg);
+    -webkit-mask: radial-gradient(closest-side, #000 30%, transparent 100%);
+            mask: radial-gradient(closest-side, #000 30%, transparent 100%);
+    animation: spinHalo 14s linear infinite, fadeIn 320ms ease-out both;
+  }
+  @keyframes spinHalo { to { transform: rotate(360deg); } }
+  .win-card { left: 558px; top: 183px; transform-origin: 50% 50%; animation: pop 460ms both, glow 1.8s ease-in-out 460ms infinite; }
+  @keyframes pop {
+    0% { transform: scale(.55); opacity: 0; }
+    55% { transform: scale(1.42); opacity: 1; }
+    78% { transform: scale(1.25); }
+    100% { transform: scale(1.3); }
+  }
+  @keyframes glow {
+    0%, 100% { transform: scale(1.3); box-shadow: 0 0 0 2px var(--accent), 0 0 24px rgba(0, 216, 255, .45); }
+    50% { transform: scale(1.3); box-shadow: 0 0 0 2px var(--accent), 0 0 40px rgba(0, 216, 255, .75); }
+  }
+  .win-name {
+    position: absolute; left: 190px; width: 900px; top: 452px; text-align: center; font-size: 34px; font-weight: 700;
+    line-height: 1.25; text-shadow: 0 2px 10px rgba(0, 0, 0, .45);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    animation: sceneIn 260ms 140ms cubic-bezier(.2, .8, .2, 1) both;
+  }
+  .win-sub { position: absolute; left: 0; right: 0; top: 548px; display: flex; justify-content: center; animation: fadeIn 260ms 220ms both; }
+  .chip { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-line); font-size: 15px; color: var(--dim); }
+  .msg {
+    position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 596px; max-width: 900px; padding: 9px 18px;
+    border-radius: 999px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    animation: sceneIn 180ms ease-out both;
+  }
+  .msg.err { background: rgba(60, 14, 18, .82); border: 1px solid rgba(255, 122, 107, .55); color: #FFD9D3; }
+  .msg.ok { background: var(--glass-strong); border: 1px solid rgba(0, 216, 255, .5); color: var(--accent); }
 
-    .needle-glow {
-      position: absolute;
-      left: 50%;
-      top: 0;
-      transform: translateX(-50%);
-      width: 18px;
-      height: 100%;
-      background: radial-gradient(circle, rgba(0, 212, 255, 0.28) 0%, rgba(0, 212, 255, 0) 75%);
-      pointer-events: none;
-      z-index: 5;
-    }
-    .needle {
-      position: absolute;
-      left: 50%;
-      top: 0;
-      transform: translateX(-50%);
-      width: 3px;
-      height: 100%;
-      background: var(--accent);
-      z-index: 6;
-    }
-    .tri-top, .tri-bot {
-      position: absolute;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 0;
-      height: 0;
-      z-index: 7;
-    }
-    .tri-top {
-      top: 120px;
-      border-left: 12px solid transparent;
-      border-right: 12px solid transparent;
-      border-top: 14px solid var(--accent);
-    }
-    .tri-bot {
-      top: 406px;
-      border-left: 12px solid transparent;
-      border-right: 12px solid transparent;
-      border-bottom: 14px solid var(--accent);
-    }
-
-    .card {
-      position: absolute;
-      top: 20px;
-      width: 200px;
-      height: 236px;
-      border-radius: 14px;
-      background: #151e30;
-      border: 1px solid #304260;
-      padding: 14px 10px 10px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
-    .card-ribbon {
-      position: absolute;
-      top: 4px;
-      left: 18px;
-      right: 18px;
-      height: 4px;
-      border-radius: 2px;
-    }
-    .card-well {
-      width: 136px;
-      height: 136px;
-      border-radius: 10px;
-      background: #0c121e;
-      border: 1px solid rgba(42, 58, 86, 0.75);
-      padding: 4px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .game-art {
-      width: 100%;
-      height: 100%;
-      border-radius: 7px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      color: #fff;
-      text-shadow: 0 2px 8px rgba(0,0,0,0.45);
-      position: relative;
-      overflow: hidden;
-    }
-    .card-title {
-      margin-top: 8px;
-      height: 58px;
-      width: 178px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      font-size: 16px;
-      font-weight: 700;
-      line-height: 1.3;
-      color: var(--white);
-      overflow: hidden;
-    }
-    .card-title span {
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-
-    .wheel-cta {
-      position: absolute;
-      left: 50%;
-      top: 460px;
-      transform: translateX(-50%);
-      height: 44px;
-      padding: 0 26px;
-      border-radius: 22px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 18px;
-      color: var(--soft);
-      cursor: pointer;
-    }
-    .wheel-cta.spinning {
-      background: rgba(0, 212, 255, 0.09);
-      border-color: rgba(0, 212, 255, 0.65);
-      color: var(--accent);
-      font-weight: 700;
-    }
-    .pulse-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: var(--accent);
-      animation: pulse 0.9s infinite alternate;
-    }
-    @keyframes pulse { from { opacity: 0.4; } to { opacity: 1; } }
-
-    /* Screen 3: Result Overlay */
-    .result-overlay {
-      position: absolute;
-      inset: 0;
-      background: rgba(6, 10, 18, 0.84);
-      z-index: 20;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      animation: fadeIn 180ms ease-out;
-    }
-    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes popCard { from { transform: scale(0.86); } to { transform: scale(1); } }
-    @keyframes glowBorder {
-      0%, 100% { box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25), 0 0 28px rgba(0, 212, 255, 0.28); border-color: rgba(0, 212, 255, 0.72); }
-      50% { box-shadow: 0 0 0 7px rgba(0, 212, 255, 0.36), 0 0 44px rgba(0, 212, 255, 0.48); border-color: #00d4ff; }
-    }
-    .result-badge {
-      margin-top: 74px;
-      width: 220px;
-      height: 32px;
-      border-radius: 16px;
-      background: rgba(0, 212, 255, 0.11);
-      border: 1px solid rgba(0, 212, 255, 0.6);
-      color: var(--accent);
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .winner-card {
-      margin-top: 18px;
-      width: 264px;
-      height: 264px;
-      border-radius: 18px;
-      background: var(--row-sel);
-      border: 3px solid var(--accent);
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      animation: popCard 180ms cubic-bezier(0.22, 1, 0.36, 1), glowBorder 1.5s ease-in-out infinite;
-    }
-    .winner-ribbon {
-      position: absolute;
-      top: 7px;
-      left: 28px;
-      right: 28px;
-      height: 5px;
-      border-radius: 3px;
-    }
-    .winner-well {
-      width: 178px;
-      height: 178px;
-      border-radius: 12px;
-      background: #0b111d;
-      border: 1px solid rgba(62, 84, 120, 0.7);
-      padding: 6px;
-    }
-    .winner-name {
-      margin-top: 22px;
-      max-width: 960px;
-      text-align: center;
-      font-size: 34px;
-      font-weight: 700;
-      line-height: 1.24;
-      color: var(--white);
-    }
-    .winner-sub {
-      margin-top: 12px;
-      font-size: 18px;
-      color: var(--dim);
-    }
-    .result-banner {
-      margin-top: 18px;
-      width: 900px;
-      min-height: 54px;
-      padding: 12px 20px;
-      border-radius: 12px;
-      text-align: center;
-      font-size: 17px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .result-banner.launch { background: rgba(0, 212, 255, 0.1); border: 1px solid var(--accent); color: var(--accent); font-weight: 700; }
-    .result-banner.error { background: var(--error-bg); border: 1px solid var(--error); color: var(--error); }
-
-    /* Screen 4: Assign */
-    .assign-grid {
-      position: absolute;
-      inset: 16px 32px 14px 32px;
-      display: grid;
-      grid-template-columns: 744px 452px;
-      gap: 20px;
-    }
-    .col-panel {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    .col-panel.focused { border: 2px solid var(--accent); }
-    .col-hdr {
-      height: 44px;
-      padding: 0 18px;
-      border-bottom: 1px solid var(--border-soft);
-      display: flex;
-      align-items: center;
-      font-size: 15px;
-      letter-spacing: 0.05em;
-      color: var(--dim);
-      flex-shrink: 0;
-    }
-    .col-panel.focused .col-hdr { color: var(--accent); font-weight: 700; }
-    .col-body { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
-    .assign-game-row {
-      height: 54px;
-      border-radius: 10px;
-      background: var(--row);
-      padding: 0 10px 0 8px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      cursor: pointer;
-    }
-    .assign-game-row.sel { background: var(--row-sel); border: 1px solid var(--dim); }
-    .col-panel.focused .assign-game-row.sel { border: 2px solid var(--accent); }
-    .mini-icon { width: 42px; height: 42px; border-radius: 6px; flex-shrink: 0; overflow: hidden; }
-    .ag-name { font-size: 18px; font-weight: 700; color: var(--soft); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .assign-game-row.sel .ag-name { color: var(--white); }
-    .ag-tag {
-      width: 182px;
-      height: 30px;
-      border-radius: 15px;
-      background: #0c1320;
-      border: 1px solid rgba(132, 146, 170, 0.35);
-      padding: 0 10px;
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 14px;
-      color: var(--soft);
-    }
-    .ag-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-    .ag-tag span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-    .assign-folder-row {
-      height: 52px;
-      border-radius: 10px;
-      background: var(--row);
-      padding: 0 14px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      font-size: 18px;
-      color: var(--soft);
-      cursor: pointer;
-    }
-    .assign-folder-row.create {
-      background: #0f202e;
-      border: 1px solid rgba(0, 212, 255, 0.4);
-      color: var(--accent);
-      font-weight: 700;
-    }
-    .assign-folder-row.sel { background: var(--row-sel); border: 1px solid var(--dim); color: var(--white); }
-    .col-panel.focused .assign-folder-row.sel { border: 2px solid var(--accent); }
-    .af-dot { width: 12px; height: 12px; border-radius: 6px; flex-shrink: 0; }
-  </style>
+  /* ---------------- Assign ---------------- */
+  .assign { left: 227px; top: 96px; width: 826px; padding: 16px; display: flex; gap: 24px; }
+  .col { transition: opacity 160ms; }
+  .col.off { opacity: .55; }
+  .col.games { width: 470px; }
+  .col.targets { width: 300px; }
+  .col-h { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 8px 10px; margin-bottom: 8px; border-bottom: 2px solid transparent; transition: border-color 160ms; }
+  .col-h b { font-size: 18px; }
+  .col-h span { font-size: 13px; color: var(--dim); }
+  .col.on .col-h { border-bottom-color: var(--accent); }
+  .col.on .col-h b { color: var(--accent); }
+  .a-row {
+    height: 48px; margin-top: 6px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 6px;
+    border-radius: 12px; background: var(--row); border: 2px solid transparent; font-size: 16px; color: var(--dim); cursor: pointer;
+    transition: transform 260ms var(--spring), background-color 140ms, border-color 140ms, color 140ms;
+  }
+  .a-row .mini { width: 36px; height: 36px; border-radius: 9px; flex: none; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; }
+  .a-row .nm { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a-row .fchip { display: flex; align-items: center; gap: 6px; max-width: 160px; font-size: 13px; color: var(--dim); }
+  .a-row .fchip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a-row .fchip .dot { width: 9px; height: 9px; box-shadow: none; }
+  .targets .a-row { padding-left: 14px; }
+  .a-row.sel { color: var(--text); border-color: rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .07); }
+  .col.on .a-row.sel { border-color: var(--accent); background: rgba(0, 216, 255, .13); font-weight: 700; transform: scale(1.025); }
+  .a-row.special { color: var(--dim); font-style: normal; }
+  .a-row.create .nm { color: var(--gold); }
+</style>
 </head>
 <body>
-  <div class="toolbar">
-    <div class="toolbar-tabs">
-      <button class="tb-btn active" data-screen="FolderSelect">1. FolderSelect</button>
-      <button class="tb-btn" data-screen="Wheel">2. Wheel (Case Opening)</button>
-      <button class="tb-btn" data-screen="Result">3. Result (Trúng thưởng)</button>
-      <button class="tb-btn" data-screen="Assign">4. Assign (Gán folder)</button>
-      <button class="tb-btn" id="btn-empty">Trạng thái 0 game</button>
-      <button class="tb-btn" id="btn-err">Thử lỗi mở game</button>
+
+<div class="toolbar" id="toolbar">
+  <div class="tb-group"><span class="tb-label">Màn hình</span>
+    <button class="tb-btn" data-state="FolderSelect">FolderSelect</button>
+    <button class="tb-btn" data-state="Wheel">Wheel</button>
+    <button class="tb-btn" data-state="Result">Result</button>
+    <button class="tb-btn" data-state="Assign">Assign</button>
+    <button class="tb-btn" data-state="Empty">0 game</button>
+    <button class="tb-btn" data-state="Error">Lỗi</button>
+  </div>
+  <div class="tb-group" id="bgPicker"><span class="tb-label">Nền</span></div>
+  <div class="tb-group"><span class="tb-label">Tỉ lệ</span>
+    <button class="tb-btn" id="btnFit">Vừa cửa sổ</button>
+    <button class="tb-btn" id="btnOne">1:1 1280×720</button>
+  </div>
+  <div class="tb-group"><button class="tb-btn" id="btnSound">Âm thanh: Bật</button></div>
+  <span class="tb-note" id="fontNote">Font: đang nạp…</span>
+  <span class="tb-note">Phím: <b>←↑→↓</b> · <b>A</b>/Enter · <b>B</b>/Esc · <b>X</b> · <b>Y</b> · <b>Q</b>=L · <b>E</b>=R · <b>−</b></span>
+</div>
+
+<div class="stage" id="stage">
+  <div class="frame" id="frame">
+    <div class="screen" id="screen">
+      <div class="bg" id="bgA"></div>
+      <div class="bg" id="bgB"></div>
+      <div class="scrim-top"></div>
+      <div class="scrim-bot"></div>
+      <canvas class="layer" id="ambient" width="1280" height="720"></canvas>
+      <div id="ui"></div>
+      <canvas class="layer" id="fx" width="1280" height="720"></canvas>
+      <div class="toast" id="toast"></div>
     </div>
-    <div>Phím mô phỏng Joy-Con: <b>↑↓←→</b> di chuyển · <b>Enter / A</b> chọn/quay · <b>Esc / B</b> quay lại · <b>Y</b> gán · <b>X</b> làm mới</div>
   </div>
+</div>
 
-  <div class="stage-wrap" id="stageWrap">
-    <div class="screen" id="screen"></div>
-  </div>
+<script>
+'use strict';
+// =============================================================================
+// Hằng số dùng chung với C++ (giữ đồng bộ khi port)
+// =============================================================================
+const W = 1280, H = 720;
+const UNASSIGNED = 'Chưa phân loại';
+const ACCENT = [0, 216, 255], GOLD = [255, 212, 71];
+// Giống kFolderPalette + folder_color() trong ui.cpp (FNV-1a trên byte UTF-8).
+const PALETTE = [[0, 212, 255], [255, 118, 92], [255, 184, 77], [52, 211, 153], [167, 139, 250], [56, 189, 248], [251, 113, 133], [163, 230, 53]];
+const UNASSIGNED_COLOR = [116, 136, 168];
 
-  <script>
-    const UNASSIGNED = 'Chưa phân loại';
-    const PALETTE = ['#00d4ff', '#ff765c', '#ffb84d', '#34d399', '#a78bfa', '#38bdf8', '#fb7185', '#a3e635'];
+// Dải thẻ: giống thuật toán wheel.cpp (kích thước thẻ là đề xuất mới cho bố cục "cột giữa").
+const CARD_W = 164, CARD_H = 214, GAP = 12, PITCH = CARD_W + GAP;
+const NEEDLE_X = 640, STRIP_TOP = 148, CARD_TOP = STRIP_TOP + 18, HALF_WIN = 470; // cửa sổ dải: x 170..1110
+const MIN_STRIP = 60, MAX_STRIP = 110, TAIL_CARDS = 5, START_CARD = 3, REPEATS = 40;
+const POOL = 9;
 
-    function folderColor(name) {
-      if (!name || name === UNASSIGNED) return '#7488a8';
-      let h = 2166136261 >>> 0;
-      for (const b of new TextEncoder().encode(name)) {
-        h ^= b;
-        h = Math.imul(h, 16777619) >>> 0;
-      }
-      return PALETTE[h % PALETTE.length];
+const BACKGROUNDS = [
+  { name: 'All-Stars Ngày', file: '../romfs/backgrounds/bg_3_allstars_day.jpg', fx: 'sun' },
+  { name: 'Hollow Knight × Celeste Đêm', file: '../romfs/backgrounds/bg_6_indie_night.jpg', fx: 'firefly' },
+  { name: 'Kirby × Pikachu Đêm', file: '../romfs/backgrounds/bg_7_kirby_pikachu_night.jpg', fx: 'firefly' },
+  { name: 'Mario World', file: '../romfs/backgrounds/bg_4_mario_day.jpg', fx: 'sun' },
+  { name: 'Pokémon × Yoshi Xuân', file: '../romfs/backgrounds/bg_1_pokemon_yoshi.jpg', fx: 'petal' },
+  { name: 'Animal Crossing × Kirby', file: '../romfs/backgrounds/bg_2_ac_kirby.jpg', fx: 'sun' },
+];
+
+// Dữ liệu mẫu. Icon là ô màu tạm (trên máy thật là icon lấy từ hệ thống).
+const GAMES = [
+  ['0100F2C0115B6000', 'The Legend of Zelda: Tears of the Kingdom', 'Nintendo', ['#0f6b58', '#2bb38f'], 'TotK'],
+  ['0100000000010000', 'Super Mario Odyssey', 'Nintendo', ['#c92a2a', '#1c7ed6'], 'SMO'],
+  ['0100152000022000', 'Mario Kart 8 Deluxe', 'Nintendo', ['#d9480f', '#f59f00'], 'MK8D'],
+  ['01006A800016E000', 'Super Smash Bros. Ultimate', 'Nintendo', ['#a51d36', '#f25f4c'], 'SSBU'],
+  ['0100535012974000', 'Hades', 'Supergiant Games', ['#7c1d26', '#e8590c'], 'HADES'],
+  ['0100633007D48000', 'Hollow Knight', 'Team Cherry', ['#1d2d44', '#4c6a8a'], 'HK'],
+  ['01002B30028F6000', 'Celeste', 'Maddy Makes Games', ['#5f3dc4', '#d6336c'], 'CEL'],
+  ['0100E65002BB8000', 'Stardew Valley', 'ConcernedApe', ['#2b8a3e', '#82c91e'], 'SDV'],
+  ['01009B90006DC000', 'Overcooked! All You Can Eat', 'Team17', ['#d9480f', '#fab005'], 'OC'],
+  ['01007EF00011E000', 'Persona 5 Royal', 'ATLUS', ['#a61e4d', '#e03131'], 'P5R'],
+  ['0100A3D008C5C000', 'Monster Hunter Rise: Sunbreak', 'CAPCOM', ['#3b5bdb', '#1864ab'], 'MHR'],
+  ['01003A400C3DA000', 'Cuphead: The Delicious Last Course', 'Studio MDHR', ['#e67700', '#c92a2a'], 'CUP'],
+  ['0100ABF008968000', 'Pikmin 4', 'Nintendo', ['#2f9e44', '#fcc419'], 'PIK4'],
+  ['01008F6008C5E000', 'Kirby and the Forgotten Land', 'Nintendo', ['#e64980', '#ffa8a8'], 'KIRBY'],
+].map(([id, name, author, c, tag]) => ({ id, name, author, tag, bg: `linear-gradient(135deg, ${c[0]}, ${c[1]})` }));
+const byId = Object.fromEntries(GAMES.map(g => [g.id, g]));
+
+const ERROR_TEXT = 'Mở game thất bại. Nếu đang có game tạm dừng, hãy đóng game đó rồi thử lại.';
+
+// =============================================================================
+// Trạng thái
+// =============================================================================
+const S = {
+  screen: 'FolderSelect', bg: 0, fit: true, sound: true,
+  folders: {
+    'RPG & Phiêu lưu': ['0100F2C0115B6000', '0100000000010000', '01007EF00011E000', '0100A3D008C5C000'],
+    'Co-op với bạn bè': ['0100152000022000', '01006A800016E000', '01009B90006DC000', '01003A400C3DA000'],
+    'Indie chill buổi tối': ['0100535012974000', '0100633007D48000', '01002B30028F6000', '0100E65002BB8000'],
+    'Folder rỗng (test)': [],
+  },
+  folderSel: 0, pendingDelete: '',
+  current: '', items: [],
+  strip: [], target: 0, offset: 0, from: 0, to: 0, dur: 7000, t0: 0, spinning: false, lastCard: 0,
+  winner: null, finished: false,
+  resultMsg: '', resultKind: '', launching: false,
+  aGame: 0, aFolder: 0, aFocus: 'games',
+};
+
+// =============================================================================
+// Tiện ích
+// =============================================================================
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const easeOutQuart = t => 1 - Math.pow(1 - t, 4);
+const randBelow = n => (n <= 1 ? 0 : Math.floor(Math.random() * n));
+const firstVisible = (sel, count, rows) => (count <= rows ? 0 : clamp(sel - Math.floor(rows / 2), 0, count - rows));
+
+function folderColor(name) {
+  if (!name || name === UNASSIGNED) return UNASSIGNED_COLOR;
+  let h = 2166136261 >>> 0;
+  for (const b of new TextEncoder().encode(name)) { h ^= b; h = Math.imul(h, 16777619) >>> 0; }
+  return PALETTE[h % PALETTE.length];
+}
+function assignedSet() { const s = new Set(); for (const ids of Object.values(S.folders)) ids.forEach(i => s.add(i)); return s; }
+function folderNames() {
+  const names = Object.keys(S.folders).sort();
+  const a = assignedSet();
+  if (GAMES.some(g => !a.has(g.id))) names.push(UNASSIGNED);
+  return names;
+}
+function resolve(name) {
+  if (name === UNASSIGNED) { const a = assignedSet(); return GAMES.filter(g => !a.has(g.id)); }
+  const ids = new Set(S.folders[name] || []);
+  return GAMES.filter(g => ids.has(g.id));
+}
+function folderOf(id) { for (const [k, v] of Object.entries(S.folders)) if (v.includes(id)) return k; return UNASSIGNED; }
+
+let toastTimer = 0;
+function toast(text) {
+  const t = $('toast'); t.textContent = text; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+}
+
+// =============================================================================
+// Âm thanh: cùng công thức với sound.cpp (sin tắt nhanh + nhiễu ngắn; 3 cao độ; 2 nốt khi trúng)
+// =============================================================================
+let actx = null, tickBufs = [], winBuf = null, lastTick = 0;
+function ensureAudio() {
+  if (actx || !S.sound) return;
+  try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+  const rate = actx.sampleRate;
+  let seed = 0x12345678;
+  const noise = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed >>> 8) / 8388608 - 1; };
+  const mk = (n, f) => { const b = actx.createBuffer(1, n, rate); const d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = clamp(f(i / rate), -1, 1); return b; };
+  tickBufs = [2350, 2500, 2650].map(fr => mk(Math.floor(rate * 0.03), t =>
+    (Math.sin(2 * Math.PI * fr * t) * Math.exp(-t * 180) + Math.sin(2 * Math.PI * fr * 1.47 * t) * Math.exp(-t * 260) * 0.5 + noise() * Math.exp(-t * 1400) * 0.6) * 0.45));
+  winBuf = mk(Math.floor(rate * 0.32), t => {
+    const second = t >= 0.09, f = second ? 1318.5 : 987.8, lt = second ? t - 0.09 : t;
+    return (Math.sin(2 * Math.PI * f * lt) + 0.3 * Math.sin(4 * Math.PI * f * lt)) * Math.exp(-lt * (second ? 9 : 30)) * 0.35;
+  });
+}
+function play(buf) {
+  if (!S.sound || !actx || !buf) return;
+  if (actx.state === 'suspended') actx.resume();
+  const s = actx.createBufferSource(); s.buffer = buf; s.connect(actx.destination); s.start();
+}
+function soundTick(speed) {
+  const now = performance.now();
+  if (now - lastTick < 30) return;          // giống sound.cpp: tối đa ~33 tiếng/giây
+  lastTick = now;
+  play(tickBufs[speed > 0.6 ? 2 : speed > 0.25 ? 1 : 0]);
+}
+
+// =============================================================================
+// Nền: crossfade 220 ms giữa 2 lớp + parallax nhẹ
+// =============================================================================
+let bgFront = $('bgA'), bgBack = $('bgB');
+BACKGROUNDS.forEach(b => { const i = new Image(); i.src = b.file; });
+function setBackground(idx, announce) {
+  S.bg = (idx + BACKGROUNDS.length) % BACKGROUNDS.length;
+  bgBack.style.backgroundImage = `url("${BACKGROUNDS[S.bg].file}")`;
+  bgBack.classList.add('on'); bgFront.classList.remove('on');
+  [bgFront, bgBack] = [bgBack, bgFront];
+  applyParallax();
+  resetAmbient();
+  syncToolbar();
+  if (announce) toast(`Nền ${S.bg + 1}/${BACKGROUNDS.length} · ${BACKGROUNDS[S.bg].name}`);
+}
+function applyParallax() {
+  let x = 0, y = 0;
+  if (S.screen === 'FolderSelect') { const n = folderNames().length; x = (S.folderSel - (n - 1) / 2) * -4; y = -3; }
+  else if (S.screen === 'Assign') { x = S.aFocus === 'games' ? 6 : -6; }
+  else if (S.screen === 'Result') { y = 4; }
+  for (const el of [bgFront, bgBack]) el.style.transform = `translate(${x.toFixed(1)}px, ${y}px)`;
+}
+
+// =============================================================================
+// Hạt môi trường (canvas dưới UI): bokeh nắng / đom đóm / hoa anh đào
+// =============================================================================
+const amb = $('ambient').getContext('2d');
+let ambient = [];
+function resetAmbient() {
+  const fx = BACKGROUNDS[S.bg].fx;
+  const n = fx === 'sun' ? 16 : fx === 'firefly' ? 26 : 24;
+  ambient = Array.from({ length: n }, () => spawnAmbient(fx, true));
+}
+function spawnAmbient(fx, anywhere) {
+  const r = Math.random;
+  if (fx === 'sun') return { fx, x: r() * W, y: anywhere ? r() * H * 0.75 : H * 0.8, rad: 10 + r() * 26, vx: (r() - .5) * 6, vy: -3 - r() * 5, ph: r() * 6.28, a: .05 + r() * .09 };
+  if (fx === 'firefly') return { fx, x: r() * W, y: 120 + r() * (H - 160), rad: 1.6 + r() * 1.6, vx: 0, vy: 0, ph: r() * 6.28, sp: .6 + r() * .9, gold: r() > .4 };
+  return { fx, x: r() * W, y: anywhere ? r() * H : -20, rad: 5 + r() * 4, vx: 18 + r() * 22, vy: 26 + r() * 26, ph: r() * 6.28, rot: r() * 6.28, vr: (r() - .5) * 2.4, pink: r() > .35 };
+}
+function drawAmbient(dt, now) {
+  amb.clearRect(0, 0, W, H);
+  for (let i = 0; i < ambient.length; i++) {
+    const p = ambient[i], t = now / 1000;
+    if (p.fx === 'sun') {
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.y < -40) ambient[i] = spawnAmbient('sun', false);
+      const a = p.a * (0.7 + 0.3 * Math.sin(t * 0.8 + p.ph));
+      const g = amb.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.rad);
+      g.addColorStop(0, `rgba(255,246,220,${a})`); g.addColorStop(1, 'rgba(255,246,220,0)');
+      amb.fillStyle = g; amb.beginPath(); amb.arc(p.x, p.y, p.rad, 0, 6.283); amb.fill();
+    } else if (p.fx === 'firefly') {
+      p.x += Math.cos(t * p.sp + p.ph) * 14 * dt; p.y += Math.sin(t * p.sp * 1.3 + p.ph * 2) * 10 * dt;
+      const blink = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.7 * p.sp + p.ph), 2);
+      const c = p.gold ? '255,229,138' : '125,249,255';
+      const g = amb.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.rad * 6);
+      g.addColorStop(0, `rgba(${c},${0.9 * blink})`); g.addColorStop(0.25, `rgba(${c},${0.35 * blink})`); g.addColorStop(1, `rgba(${c},0)`);
+      amb.fillStyle = g; amb.beginPath(); amb.arc(p.x, p.y, p.rad * 6, 0, 6.283); amb.fill();
+    } else {
+      p.x += (p.vx + Math.sin(t * 1.4 + p.ph) * 18) * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+      if (p.y > H + 20 || p.x > W + 20) ambient[i] = spawnAmbient('petal', false);
+      amb.save(); amb.translate(p.x, p.y); amb.rotate(p.rot); amb.scale(1, 0.55 + 0.45 * Math.abs(Math.sin(t * 2 + p.ph)));
+      amb.fillStyle = p.pink ? 'rgba(255,183,201,.85)' : 'rgba(255,214,224,.8)';
+      amb.beginPath(); amb.ellipse(0, 0, p.rad, p.rad * 0.62, 0, 0, 6.283); amb.fill(); amb.restore();
     }
+  }
+}
 
-    const GAMES = [
-      { id: '0100F2C0115B6000', name: 'The Legend of Zelda: Tears of the Kingdom', author: 'Nintendo', bg: 'linear-gradient(135deg,#0f5c4e,#1f8a70)', tag: 'ZELDA' },
-      { id: '01006A800016E000', name: 'Super Smash Bros. Ultimate', author: 'Nintendo', bg: 'linear-gradient(135deg,#b8293d,#f25f4c)', tag: 'SMASH' },
-      { id: '0100152000022000', name: 'Mario Kart 8 Deluxe', author: 'Nintendo', bg: 'linear-gradient(135deg,#c92a2a,#f08c00)', tag: 'MK8D' },
-      { id: '0100535012974000', name: 'Hades', author: 'Supergiant Games', bg: 'linear-gradient(135deg,#7c1d26,#d9480f)', tag: 'HADES' },
-      { id: '0100633007D48000', name: 'Hollow Knight', author: 'Team Cherry', bg: 'linear-gradient(135deg,#1d2d44,#3e5c76)', tag: 'HK' },
-      { id: '01002B30028F6000', name: 'Celeste', author: 'Maddy Makes Games', bg: 'linear-gradient(135deg,#5f3dc4,#d6336c)', tag: 'CELESTE' },
-      { id: '0100E65002BB8000', name: 'Stardew Valley', author: 'ConcernedApe', bg: 'linear-gradient(135deg,#2b8a3e,#74b816)', tag: 'SV' },
-      { id: '01009B90006DC000', name: 'Overcooked! All You Can Eat', author: 'Team17', bg: 'linear-gradient(135deg,#d9480f,#fab005)', tag: 'COOK' },
-      { id: '01007EF00011E000', name: 'Persona 5 Royal', author: 'ATLUS', bg: 'linear-gradient(135deg,#a61e4d,#e03131)', tag: 'P5R' },
-      { id: '0100000000010000', name: 'Super Mario Odyssey', author: 'Nintendo', bg: 'linear-gradient(135deg,#c92a2a,#1971c2)', tag: 'SMO' },
-      { id: '0100A3D008C5C000', name: 'Monster Hunter Rise: Sunbreak', author: 'CAPCOM', bg: 'linear-gradient(135deg,#3b5bdb,#1864ab)', tag: 'MHR' },
-      { id: '01003A400C3DA000', name: 'Cuphead: The Delicious Last Course', author: 'Studio MDHR', bg: 'linear-gradient(135deg,#e67700,#d9480f)', tag: 'CUP' },
-    ];
-
-    const state = {
-      screen: 'FolderSelect',
-      folders: {
-        'RPG & Phiêu lưu': ['0100F2C0115B6000', '01007EF00011E000', '0100A3D008C5C000', '0100000000010000'],
-        'Co-op với bạn bè': ['01006A800016E000', '0100152000022000', '01009B90006DC000', '01003A400C3DA000'],
-        'Indie chill buổi tối': ['0100535012974000', '0100633007D48000', '01002B30028F6000', '0100E65002BB8000'],
-        'Folder rỗng (test 0 game)': [],
-      },
-      folderSel: 0,
-      pendingDelete: '',
-      currentFolder: 'RPG & Phiêu lưu',
-      status: '12 game',
-      assignGameSel: 0,
-      assignFolderSel: 0,
-      assignFocusFolders: false,
-      // Wheel
-      strip: [],
-      target: 70,
-      offset: 3 * 214 + 100,
-      startOffset: 3 * 214 + 100,
-      endOffset: 3 * 214 + 100,
-      spinning: false,
-      spinStart: 0,
-      spinDur: 6500,
-      lastCard: 3,
-      winner: GAMES[0],
-      resultError: '',
-      launching: false,
-    };
-
-    // Synthesized tick/win audio mirroring sound.cpp (Web Audio API, no third-party audio files)
-    let audioCtx = null;
-    function tickSound(speed) {
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const now = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(700 + speed * 520, now);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
-        osc.connect(gain).connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.025);
-      } catch {}
+// =============================================================================
+// Hạt hiệu ứng (canvas trên UI): tia ở kim mỗi lần tách, pháo sao khi trúng
+// =============================================================================
+const fx = $('fx').getContext('2d');
+let sparks = [];
+function spawnTickSparks() {
+  for (const y of [STRIP_TOP + 4, STRIP_TOP + 246]) {
+    for (let i = 0; i < 3; i++) {
+      const ang = (y < 300 ? -1 : 1) * (Math.PI / 2) + (Math.random() - .5) * 1.6;
+      const sp = 140 + Math.random() * 160;
+      sparks.push({ kind: 'ray', x: NEEDLE_X, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 0, max: .22, c: Math.random() > .35 ? ACCENT : GOLD });
     }
-    function winSound() {
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        [523.25, 659.25].forEach((freq, i) => {
-          const now = audioCtx.currentTime + i * 0.11;
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now);
-          gain.gain.setValueAtTime(0.1, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-          osc.connect(gain).connect(audioCtx.destination);
-          osc.start(now);
-          osc.stop(now + 0.26);
-        });
-      } catch {}
+  }
+}
+function spawnWinBurst() {
+  const cx = 640, cy = 290;
+  sparks.push({ kind: 'ring', x: cx, y: cy, life: 0, max: .55 });
+  for (let i = 0; i < 26; i++) {
+    const ang = (i / 26) * 6.283 + Math.random() * .2, sp = 220 + Math.random() * 260;
+    const c = [GOLD, ACCENT, [255, 255, 255]][i % 3];
+    sparks.push({ kind: 'star', x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 60, life: 0, max: .9 + Math.random() * .4, c, s: 5 + Math.random() * 6, rot: Math.random() * 6.28 });
+  }
+}
+function star4(ctx, s) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const r = i % 2 ? s * .32 : s, a = i * Math.PI / 4; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+  ctx.closePath(); ctx.fill();
+}
+function drawSparks(dt) {
+  fx.clearRect(0, 0, W, H);
+  sparks = sparks.filter(p => (p.life += dt) < p.max);
+  for (const p of sparks) {
+    const k = p.life / p.max, a = 1 - k;
+    if (p.kind === 'ray') {
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      fx.strokeStyle = rgb(p.c, a); fx.lineWidth = 2; fx.lineCap = 'round';
+      fx.beginPath(); fx.moveTo(p.x, p.y); fx.lineTo(p.x - p.vx * .05, p.y - p.vy * .05); fx.stroke();
+    } else if (p.kind === 'ring') {
+      fx.strokeStyle = rgb(GOLD, .55 * a); fx.lineWidth = 3;
+      fx.beginPath(); fx.arc(p.x, p.y, 60 + 260 * easeOutQuart(k), 0, 6.283); fx.stroke();
+    } else {
+      p.vx *= Math.pow(0.12, dt); p.vy = p.vy * Math.pow(0.12, dt) + 260 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += dt * 3;
+      fx.save(); fx.translate(p.x, p.y); fx.rotate(p.rot); fx.fillStyle = rgb(p.c, a); star4(fx, p.s); fx.restore();
     }
+  }
+}
 
-    function folderOf(id) {
-      for (const [k, ids] of Object.entries(state.folders)) {
-        if (ids.includes(id)) return k;
-      }
-      return UNASSIGNED;
+// =============================================================================
+// Dải thẻ: giống wheel.cpp (winner chọn trước, ease-out quart 6-8 s, dừng lệch 10-90% trong thẻ)
+// =============================================================================
+function setItems(items) {
+  S.items = items; S.spinning = false; S.finished = false; S.winner = null;
+  S.offset = START_CARD * PITCH + CARD_W / 2;
+  buildStrip();
+}
+function buildStrip() {
+  const n = S.items.length;
+  if (!n) { S.strip = []; return; }
+  const len = clamp(n * REPEATS, MIN_STRIP, MAX_STRIP);
+  S.strip = new Array(len);
+  if (n * REPEATS <= MAX_STRIP) {
+    const order = [...Array(n).keys()];
+    for (let pos = 0; pos < len; pos += n) {
+      for (let i = n - 1; i > 0; i--) { const j = randBelow(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+      for (let i = 0; i < n && pos + i < len; i++) S.strip[pos + i] = order[i];
     }
-
-    function folderNames() {
-      const names = Object.keys(state.folders).sort();
-      const hasUnassigned = GAMES.some(g => folderOf(g.id) === UNASSIGNED);
-      if (hasUnassigned) names.push(UNASSIGNED);
-      return names;
-    }
-
-    function resolveFolder(name) {
-      if (name === UNASSIGNED) return GAMES.filter(g => folderOf(g.id) === UNASSIGNED);
-      const ids = state.folders[name] || [];
-      return GAMES.filter(g => ids.includes(g.id));
-    }
-
-    function buildStrip() {
-      const items = resolveFolder(state.currentFolder);
-      state.strip = [];
-      if (!items.length) return;
-      const len = Math.max(60, Math.min(110, items.length * 40));
-      for (let i = 0; i < len; i++) {
-        state.strip.push(items[Math.floor(Math.random() * items.length)]);
-      }
-      state.target = len - 5;
-      state.offset = 3 * 214 + 100;
-      state.lastCard = 3;
-    }
-
-    function startSpin() {
-      const items = resolveFolder(state.currentFolder);
-      if (!items.length || state.spinning) return;
-      buildStrip();
-      const win = items[Math.floor(Math.random() * items.length)];
-      state.winner = win;
-      state.strip[state.target] = win;
-      state.startOffset = 3 * 214 + 100;
-      state.endOffset = state.target * 214 + 200 * (0.12 + Math.random() * 0.76);
-      state.spinDur = 6000 + Math.random() * 1500;
-      state.spinStart = performance.now();
-      state.spinning = true;
-      state.resultError = '';
-      state.launching = false;
-      render();
-      requestAnimationFrame(stepSpin);
-    }
-
-    function stepSpin(now) {
-      if (!state.spinning) return;
-      const t = Math.min(1, (now - state.spinStart) / state.spinDur);
-      const u = 1 - t;
-      const ease = 1 - u * u * u * u;
-      state.offset = state.startOffset + (state.endOffset - state.startOffset) * ease;
-      const card = Math.floor(state.offset / 214);
-      if (card !== state.lastCard) {
-        state.lastCard = card;
-        tickSound(u * u * u);
-      }
-      renderWheelCards();
-      if (t >= 1) {
-        state.spinning = false;
-        winSound();
-        state.screen = 'Result';
-        syncToolbar();
-        render();
-        return;
-      }
-      requestAnimationFrame(stepSpin);
-    }
-
-    function renderFooter(items, rightNote = '') {
-      const html = items.map((it, idx) => `
-        <div class="hint" data-action="${it.action || ''}">
-          <span class="badge ${it.primary ? 'primary' : ''}">${it.key}</span>
-          <span class="hint-label ${it.primary ? 'primary' : ''}">${it.label}</span>
-        </div>
-        ${idx + 1 < items.length ? '<div class="hint-dot"></div>' : ''}
-      `).join('');
-      return `
-        <div class="footer">
-          <div class="hints">${html}</div>
-          <div style="font-size:17px;color:var(--dim)">${rightNote}</div>
-        </div>
-      `;
-    }
-
-    function renderHeader(title) {
-      const warn = /Lỗi|hỏng|Không/.test(state.status);
-      return `
-        <div class="header">
-          <div class="header-left">
-            <div class="header-bar"></div>
-            <div class="header-title">${title}</div>
-          </div>
-          <div class="status-pill ${warn ? 'warn' : ''}">${state.status}</div>
-        </div>
-      `;
-    }
-
-    function renderWheelCards() {
-      const container = document.getElementById('stripCards');
-      if (!container) return;
-      const items = resolveFolder(state.currentFolder);
-      if (!items.length) {
-        container.innerHTML = `
-          <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:560px;height:88px;border-radius:14px;background:#151e30;border:1px solid #202e48;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;">
-            Folder này chưa có game
-          </div>`;
-        return;
-      }
-      const fc = folderColor(state.currentFolder);
-      const pitch = 214;
-      const first = Math.max(0, Math.floor((state.offset - 640) / pitch) - 1);
-      const last = Math.min(state.strip.length - 1, Math.ceil((state.offset + 640) / pitch) + 1);
-      let html = '';
-      for (let i = first; i <= last; i++) {
-        const g = state.strip[i];
-        const x = Math.round(640 + i * pitch - state.offset);
-        const dist = Math.min(1, Math.abs((x + 100) - 640) / 640);
-        const focus = Math.max(0, 1 - dist * 2.6);
-        const shade = Math.pow(dist, 0.9) * 0.56;
-        const borderW = focus > 0.72 ? 2 : 1;
-        html += `
-          <div class="card" style="left:${x}px;border:${borderW}px solid ${fc};background:${focus > 0.5 ? '#1b273e' : '#151e30'};">
-            <div class="card-ribbon" style="background:${fc};opacity:${0.65 + 0.35 * focus}"></div>
-            <div class="card-well">
-              <div class="game-art" style="background:${g.bg}">
-                <div style="font-size:22px;letter-spacing:0.06em">${g.tag}</div>
-                <div style="font-size:11px;opacity:0.8;margin-top:4px">${g.author}</div>
-              </div>
-            </div>
-            <div class="card-title"><span>${g.name}</span></div>
-            <div style="position:absolute;inset:0;border-radius:14px;background:rgba(4,7,14,${shade.toFixed(2)});pointer-events:none"></div>
-          </div>`;
-      }
-      container.innerHTML = html;
-    }
-
-    function render() {
-      const root = document.getElementById('screen');
-      if (state.screen === 'FolderSelect') {
-        const names = folderNames();
-        state.folderSel = Math.min(state.folderSel, Math.max(0, names.length - 1));
-        const rowsHtml = names.map((name, idx) => {
-          const sel = idx === state.folderSel;
-          const cnt = resolveFolder(name).length;
-          const fc = folderColor(name);
-          return `
-            <div class="folder-row ${sel ? 'sel' : ''}" data-fidx="${idx}">
-              <div class="f-strip" style="background:${fc}"></div>
-              <div class="f-name">${name}</div>
-              <div class="f-count">${cnt} game</div>
-              ${sel ? '<div class="f-chev">&gt;</div>' : ''}
-            </div>`;
-        }).join('');
-        const hints = [
-          { key: 'A', label: 'Chọn', primary: true, action: 'enterWheel' },
-          { key: 'Y', label: 'Gán game', action: 'enterAssign' },
-        ];
-        if (names[state.folderSel] && names[state.folderSel] !== UNASSIGNED) {
-          hints.push({ key: '-', label: 'Xóa folder', action: 'deleteFolder' });
-        }
-        hints.push({ key: 'X', label: 'Làm mới', action: 'refresh' });
-        hints.push({ key: '+', label: 'Thoát' });
-        root.innerHTML = `
-          ${renderHeader('Switch Game Wheel')}
-          <div class="view">
-            <div class="folder-list-wrap">
-              <div class="section-eyebrow">CHỌN FOLDER ĐỂ QUAY</div>
-              ${rowsHtml}
-            </div>
-            ${state.pendingDelete ? `<div class="delete-banner">Bấm - lần nữa để xóa "${state.pendingDelete}" (game sẽ về Chưa phân loại)</div>` : ''}
-          </div>
-          ${renderFooter(hints)}
-        `;
-      } else if (state.screen === 'Wheel' || state.screen === 'Result') {
-        const items = resolveFolder(state.currentFolder);
-        const fc = folderColor(state.currentFolder);
-        if (!state.strip.length && items.length) buildStrip();
-        const wheelHints = state.spinning
-          ? [{ key: '+', label: 'Thoát' }]
-          : [
-              { key: 'A', label: 'Quay', primary: true, action: 'spin' },
-              { key: 'B', label: 'Quay lại', action: 'backFolder' },
-              { key: 'X', label: 'Làm mới', action: 'refresh' },
-              { key: '+', label: 'Thoát' },
-            ];
-        const resultHtml = state.screen === 'Result' && state.winner ? `
-          <div class="result-overlay">
-            <div class="result-badge">GAME TRÚNG</div>
-            <div class="winner-card">
-              <div class="winner-ribbon" style="background:${fc}"></div>
-              <div class="winner-well">
-                <div class="game-art" style="background:${state.winner.bg};border-radius:8px;">
-                  <div style="font-size:30px;letter-spacing:0.06em">${state.winner.tag}</div>
-                  <div style="font-size:13px;opacity:0.85;margin-top:6px">${state.winner.author}</div>
-                </div>
-              </div>
-            </div>
-            <div class="winner-name">${state.winner.name}</div>
-            ${state.resultError
-              ? `<div class="result-banner ${state.launching ? 'launch' : 'error'}">${state.resultError}</div>`
-              : `<div class="winner-sub">${state.winner.author}  ·  ${state.currentFolder}</div>`}
-          </div>` : '';
-
-        const resultHints = state.launching
-          ? [{ key: 'B', label: 'Quay lại', primary: true, action: 'backWheel' }, { key: '+', label: 'Thoát' }]
-          : [
-              { key: 'A', label: 'Mở game', primary: true, action: 'launch' },
-              { key: 'B', label: 'Quay lại quay tiếp', action: 'backWheel' },
-              { key: '+', label: 'Thoát' },
-            ];
-
-        root.innerHTML = `
-          ${renderHeader('Vòng quay · ' + state.currentFolder)}
-          <div class="view">
-            <div class="wheel-tag" style="border-color:${fc}90">
-              <div class="wheel-tag-dot" style="background:${fc}"></div>
-              <div class="wheel-tag-name">${state.currentFolder}</div>
-              <div class="wheel-tag-cnt">${items.length} game trong vòng quay</div>
-            </div>
-            <div class="band">
-              <div class="strip-canvas" id="stripCards"></div>
-              <div class="wheel-fade-l"></div>
-              <div class="wheel-fade-r"></div>
-              ${items.length ? '<div class="needle-glow"></div><div class="needle"></div>' : ''}
-            </div>
-            ${items.length ? '<div class="tri-top"></div><div class="tri-bot"></div>' : ''}
-            ${state.spinning
-              ? '<div class="wheel-cta spinning"><div class="pulse-dot"></div>Đang quay chọn game...</div>'
-              : items.length
-                ? '<div class="wheel-cta" data-action="spin">Bấm A để bắt đầu quay</div>'
-                : '<div style="position:absolute;top:468px;width:100%;text-align:center;color:var(--dim);font-size:17px;">Bấm B để chọn folder khác hoặc vào Y ở màn hình chính để gán game</div>'}
-          </div>
-          ${resultHtml}
-          ${state.screen === 'Result'
-            ? renderFooter(resultHints, state.launching ? 'Đang gửi lệnh mở game...' : '')
-            : renderFooter(wheelHints, state.spinning ? 'Đang quay...' : '')}
-        `;
-        renderWheelCards();
-      } else if (state.screen === 'Assign') {
-        const gRows = GAMES.slice(0, 8).map((g, idx) => {
-          const sel = idx === state.assignGameSel;
-          const fn = folderOf(g.id);
-          const fc = folderColor(fn);
-          return `
-            <div class="assign-game-row ${sel ? 'sel' : ''}" data-gidx="${idx}">
-              <div class="mini-icon">
-                <div class="game-art" style="background:${g.bg};font-size:10px;border-radius:6px">${g.tag}</div>
-              </div>
-              <div class="ag-name">${g.name}</div>
-              <div class="ag-tag" style="border-color:${fc}70">
-                <div class="ag-dot" style="background:${fc}"></div>
-                <span>${fn}</span>
-              </div>
-            </div>`;
-        }).join('');
-        const fOpts = [...Object.keys(state.folders).sort(), `${UNASSIGNED} (bỏ khỏi folder)`, '+ Tạo folder mới'];
-        const fRows = fOpts.map((opt, idx) => {
-          const sel = idx === state.assignFolderSel;
-          const isCreate = idx === fOpts.length - 1;
-          const fc = isCreate ? '#00d4ff' : folderColor(idx === fOpts.length - 2 ? UNASSIGNED : opt);
-          return `
-            <div class="assign-folder-row ${isCreate ? 'create' : ''} ${sel ? 'sel' : ''}" data-oidx="${idx}">
-              ${isCreate ? '' : `<div class="af-dot" style="background:${fc}"></div>`}
-              <div>${opt}</div>
-            </div>`;
-        }).join('');
-        const hints = state.assignFocusFolders
-          ? [
-              { key: 'A', label: 'Gán vào folder', primary: true, action: 'doAssign' },
-              { key: '<', label: 'Cột game', action: 'focusLeft' },
-              { key: 'B', label: 'Quay lại', action: 'backFolder' },
-              { key: 'X', label: 'Làm mới', action: 'refresh' },
-            ]
-          : [
-              { key: 'A', label: 'Chọn folder', primary: true, action: 'focusRight' },
-              { key: 'L/R', label: 'Trang' },
-              { key: 'B', label: 'Quay lại', action: 'backFolder' },
-              { key: 'X', label: 'Làm mới', action: 'refresh' },
-            ];
-        root.innerHTML = `
-          ${renderHeader('Gán game vào folder')}
-          <div class="view">
-            <div class="assign-grid">
-              <div class="col-panel ${state.assignFocusFolders ? '' : 'focused'}">
-                <div class="col-hdr">DANH SÁCH GAME (${GAMES.length})</div>
-                <div class="col-body">${gRows}</div>
-              </div>
-              <div class="col-panel ${state.assignFocusFolders ? 'focused' : ''}">
-                <div class="col-hdr">FOLDER ĐÍCH</div>
-                <div class="col-body">${fRows}</div>
-              </div>
-            </div>
-          </div>
-          ${renderFooter(hints)}
-        `;
-      }
-
-      bindClicks();
-      fitStage();
-    }
-
-    function bindClicks() {
-      document.querySelectorAll('[data-fidx]').forEach(el => {
-        el.onclick = () => {
-          const idx = Number(el.dataset.fidx);
-          const names = folderNames();
-          if (state.folderSel === idx) {
-            state.currentFolder = names[idx];
-            buildStrip();
-            state.screen = 'Wheel';
-            syncToolbar();
-          } else {
-            state.folderSel = idx;
-            state.pendingDelete = '';
-          }
-          render();
-        };
-      });
-      document.querySelectorAll('[data-gidx]').forEach(el => {
-        el.onclick = () => {
-          state.assignGameSel = Number(el.dataset.gidx);
-          state.assignFocusFolders = false;
-          render();
-        };
-      });
-      document.querySelectorAll('[data-oidx]').forEach(el => {
-        el.onclick = () => {
-          state.assignFolderSel = Number(el.dataset.oidx);
-          state.assignFocusFolders = true;
-          assignSelected();
-        };
-      });
-      document.querySelectorAll('[data-action]').forEach(el => {
-        el.onclick = () => handleAction(el.dataset.action);
-      });
-    }
-
-    function assignSelected() {
-      const realFolders = Object.keys(state.folders).sort();
-      const idx = state.assignFolderSel;
-      if (idx === realFolders.length + 1) {
-        const name = prompt('Tên folder mới (tối đa 32 ký tự):', 'Hành động');
-        if (name && name.trim() && name.trim() !== UNASSIGNED) {
-          state.folders[name.trim()] = state.folders[name.trim()] || [];
-          state.status = 'Đã tạo folder ' + name.trim();
-        }
-        render();
-        return;
-      }
-      const g = GAMES[state.assignGameSel];
-      for (const k of Object.keys(state.folders)) {
-        state.folders[k] = state.folders[k].filter(id => id !== g.id);
-      }
-      const target = idx < realFolders.length ? realFolders[idx] : UNASSIGNED;
-      if (target !== UNASSIGNED) state.folders[target].push(g.id);
-      state.status = `Đã chuyển ${g.name} vào ${target}`;
-      state.assignFocusFolders = false;
-      state.assignGameSel = Math.min(state.assignGameSel + 1, 7);
-      render();
-    }
-
-    function handleAction(act) {
-      if (act === 'enterWheel') {
-        state.currentFolder = folderNames()[state.folderSel];
-        buildStrip();
-        state.screen = 'Wheel';
-      } else if (act === 'enterAssign') {
-        state.screen = 'Assign';
-      } else if (act === 'backFolder') {
-        state.spinning = false;
-        state.screen = 'FolderSelect';
-      } else if (act === 'backWheel') {
-        state.resultError = '';
-        state.launching = false;
-        state.screen = 'Wheel';
-      } else if (act === 'spin') {
-        startSpin();
-        return;
-      } else if (act === 'launch') {
-        state.launching = true;
-        state.resultError = 'Đang mở game...';
-      } else if (act === 'refresh') {
-        state.status = `${GAMES.length} game (đã làm mới)`;
-      } else if (act === 'focusRight') {
-        state.assignFocusFolders = true;
-      } else if (act === 'focusLeft') {
-        state.assignFocusFolders = false;
-      } else if (act === 'doAssign') {
-        assignSelected();
-        return;
-      } else if (act === 'deleteFolder') {
-        const name = folderNames()[state.folderSel];
-        if (name && name !== UNASSIGNED) {
-          if (state.pendingDelete === name) {
-            delete state.folders[name];
-            state.pendingDelete = '';
-            state.status = 'Đã xóa folder ' + name;
-          } else {
-            state.pendingDelete = name;
-          }
-        }
-      }
-      syncToolbar();
-      render();
-    }
-
-    function syncToolbar() {
-      document.querySelectorAll('.tb-btn[data-screen]').forEach(b => {
-        b.classList.toggle('active', b.dataset.screen === state.screen);
-      });
-    }
-
-    document.querySelectorAll('.tb-btn[data-screen]').forEach(btn => {
-      btn.onclick = () => {
-        state.spinning = false;
-        state.launching = false;
-        state.resultError = '';
-        if (btn.dataset.screen === 'Wheel' && state.currentFolder === 'Folder rỗng (test 0 game)') {
-          state.currentFolder = 'RPG & Phiêu lưu';
-          buildStrip();
-        }
-        state.screen = btn.dataset.screen;
-        syncToolbar();
-        render();
-      };
-    });
-    document.getElementById('btn-empty').onclick = () => {
-      state.spinning = false;
-      state.currentFolder = 'Folder rỗng (test 0 game)';
-      state.strip = [];
-      state.screen = 'Wheel';
-      syncToolbar();
-      render();
-    };
-    document.getElementById('btn-err').onclick = () => {
-      state.spinning = false;
-      state.launching = false;
-      state.currentFolder = 'RPG & Phiêu lưu';
-      state.winner = GAMES[0];
-      state.resultError = 'Mở game thất bại. Nếu đang có game tạm dừng, hãy đóng game đó rồi thử lại.';
-      state.screen = 'Result';
-      syncToolbar();
-      render();
-    };
-
-    window.addEventListener('keydown', e => {
-      if (state.spinning) return;
-      const k = e.key.toLowerCase();
-      if (state.screen === 'FolderSelect') {
-        const n = folderNames().length;
-        if (e.key === 'ArrowDown') { state.folderSel = Math.min(n - 1, state.folderSel + 1); state.pendingDelete = ''; render(); }
-        if (e.key === 'ArrowUp') { state.folderSel = Math.max(0, state.folderSel - 1); state.pendingDelete = ''; render(); }
-        if (e.key === 'Enter' || k === 'a') handleAction('enterWheel');
-        if (k === 'y') handleAction('enterAssign');
-        if (k === 'x') handleAction('refresh');
-        if (k === '-') handleAction('deleteFolder');
-      } else if (state.screen === 'Wheel') {
-        if (e.key === 'Enter' || k === 'a') handleAction('spin');
-        if (e.key === 'Escape' || k === 'b') handleAction('backFolder');
-        if (k === 'x') handleAction('refresh');
-      } else if (state.screen === 'Result') {
-        if (e.key === 'Enter' || k === 'a') handleAction('launch');
-        if (e.key === 'Escape' || k === 'b') handleAction('backWheel');
-      } else if (state.screen === 'Assign') {
-        const fCount = Object.keys(state.folders).length + 2;
-        if (e.key === 'ArrowRight') { state.assignFocusFolders = true; render(); }
-        if (e.key === 'ArrowLeft') { state.assignFocusFolders = false; render(); }
-        if (e.key === 'ArrowDown') {
-          if (state.assignFocusFolders) state.assignFolderSel = Math.min(fCount - 1, state.assignFolderSel + 1);
-          else state.assignGameSel = Math.min(7, state.assignGameSel + 1);
-          render();
-        }
-        if (e.key === 'ArrowUp') {
-          if (state.assignFocusFolders) state.assignFolderSel = Math.max(0, state.assignFolderSel - 1);
-          else state.assignGameSel = Math.max(0, state.assignGameSel - 1);
-          render();
-        }
-        if (e.key === 'Enter' || k === 'a') handleAction(state.assignFocusFolders ? 'doAssign' : 'focusRight');
-        if (e.key === 'Escape' || k === 'b') handleAction('backFolder');
-      }
-    });
-
-    function fitStage() {
-      const wrap = document.getElementById('stageWrap');
-      const scr = document.getElementById('screen');
-      const scale = wrap.clientWidth / 1280;
-      scr.style.transform = `scale(${scale})`;
-    }
-    window.addEventListener('resize', fitStage);
-    buildStrip();
+  } else {
+    for (let i = 0; i < len; i++) S.strip[i] = randBelow(n);
+  }
+  S.target = len - TAIL_CARDS;
+}
+function spin() {
+  if (!S.items.length || S.spinning) return false;
+  ensureAudio();
+  const win = randBelow(S.items.length);
+  S.winner = S.items[win];
+  buildStrip(); S.strip[S.target] = win;
+  S.from = START_CARD * PITCH + CARD_W / 2;
+  S.to = S.target * PITCH + CARD_W * (0.1 + 0.8 * Math.random());
+  S.dur = 6000 + 2000 * Math.random();
+  S.t0 = performance.now(); S.offset = S.from; S.lastCard = Math.floor(S.offset / PITCH);
+  S.spinning = true; S.finished = false;
+  render();
+  return true;
+}
+function stepSpin(now) {
+  if (!S.spinning) return;
+  const t = Math.min(1, (now - S.t0) / S.dur);
+  S.offset = S.from + (S.to - S.from) * easeOutQuart(t);
+  const card = Math.floor(S.offset / PITCH);
+  if (card !== S.lastCard) {
+    S.lastCard = card;
+    const u = 1 - t;
+    soundTick(u * u * u);
+    spawnTickSparks();
+    const f = document.querySelector('.flash');
+    if (f) { f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+  }
+  if (t >= 1) {
+    S.spinning = false; S.finished = true; S.offset = S.to;
+    play(winBuf);
+    setTimeout(() => { if (S.screen === 'Wheel' && S.finished) go('Result', { burst: true }); }, 420);
     render();
-  </script>
+  }
+}
+
+// Pool thẻ: chỉ vẽ thẻ trong cửa sổ dải (giống "chỉ vẽ thẻ nằm trong màn hình").
+let pool = [];
+function updateStripDom() {
+  if (!pool.length) return;
+  const first = Math.max(0, Math.floor((S.offset - HALF_WIN - CARD_W) / PITCH));
+  const last = Math.min(S.strip.length - 1, Math.ceil((S.offset + HALF_WIN) / PITCH));
+  const fc = folderColor(S.current);
+  let k = 0;
+  for (let i = first; i <= last && k < pool.length; i++, k++) {
+    const el = pool[k], g = S.items[S.strip[i]];
+    if (el.dataset.gid !== g.id) {
+      el.dataset.gid = g.id;
+      el.innerHTML = `<div class="icon" style="background:${g.bg}">${esc(g.tag)}</div><div class="cname">${esc(g.name)}</div>`;
+    }
+    const left = NEEDLE_X + i * PITCH - S.offset, center = left + CARD_W / 2, dx = Math.abs(center - NEEDLE_X);
+    const d = dx / HALF_WIN;                                   // 0 ở vạch, 1 ở mép cửa sổ
+    const alpha = 1 - smooth(0.58, 1.0, d);                    // mép mờ = alpha từng thẻ
+    const lift = S.finished ? (i === S.target ? 1 : 0) : Math.max(0, 1 - dx / (PITCH * 0.7));
+    const bright = 0.72 + 0.28 * (1 - Math.min(d, 1)) + 0.1 * lift;
+    el.style.display = alpha > 0.01 ? '' : 'none';
+    el.style.opacity = alpha.toFixed(3);
+    el.style.transform = `translate3d(${left.toFixed(1)}px, ${(CARD_TOP - 8 * lift).toFixed(1)}px, 0) scale(${(1 + 0.06 * lift).toFixed(3)})`;
+    el.style.filter = `brightness(${bright.toFixed(3)})`;
+    el.style.borderColor = rgb(fc, 0.45 + 0.5 * lift);
+    el.classList.toggle('win', S.finished && i === S.target);
+  }
+  for (; k < pool.length; k++) pool[k].style.display = 'none';
+}
+
+// =============================================================================
+// Render theo màn hình
+// =============================================================================
+function hintsHTML(items) {
+  return items.map(([k, label, act, primary]) =>
+    `<div class="hint${primary ? ' primary' : ''}" data-act="${act}"><span class="k">${k}</span>${label}</div>`).join('');
+}
+function chromeHTML(ctxHTML, hints, busy) {
+  const n = GAMES.length;
+  return `
+    <div class="pill title"><img src="../wheel.jpg" alt=""><span class="app">Game Wheel</span><span class="sep"></span><span class="ctx">${ctxHTML}</span></div>
+    <div class="pill status">${n} game</div>
+    <div class="footer">${busy ? `<div class="hint busy">${busy}</div>` : hintsHTML(hints)}</div>`;
+}
+
+// Cập nhật DOM tại chỗ: giữ node cũ nếu cùng cấu trúc, để CSS transition (spring con trỏ,
+// đổi cột focus) chạy được và animation (thẻ trúng nảy) không bị phát lại.
+function morph(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b); return; }
+  if (a.nodeType === 3) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  if (a.nodeType !== 1) return;
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  if (a.id === 'cards') return;                        // pool thẻ do updateStripDom quản lý
+  const ac = [...a.childNodes], bc = [...b.childNodes];
+  for (let i = 0; i < Math.max(ac.length, bc.length); i++) {
+    if (i >= ac.length) a.appendChild(bc[i]);
+    else if (i >= bc.length) ac[i].remove();
+    else morph(ac[i], bc[i]);
+  }
+}
+
+function render(enter) {
+  const ui = $('ui');
+  const scene = document.createElement('div');
+  scene.className = 'scene' + (enter ? ' enter' : '');
+  scene.dataset.screen = S.screen;
+  if (S.screen === 'FolderSelect') scene.innerHTML = renderFolderSelect();
+  else if (S.screen === 'Wheel') scene.innerHTML = renderWheel();
+  else if (S.screen === 'Result') scene.innerHTML = renderResult();
+  else scene.innerHTML = renderAssign();
+
+  const old = ui.firstElementChild;
+  if (!enter && old && old.dataset.screen === S.screen) {
+    scene.className = old.className;                   // không phát lại animation vào màn
+    morph(old, scene);
+  } else {
+    ui.replaceChildren(scene);
+  }
+
+  const layer = ui.querySelector('#cards');
+  if (!layer) pool = [];
+  else if (!layer.children.length) {
+    pool = [];
+    for (let i = 0; i < POOL; i++) { const c = document.createElement('div'); c.className = 'card'; layer.appendChild(c); pool.push(c); }
+  }
+  if (layer) updateStripDom();
+  applyParallax();
+  syncToolbar();
+}
+
+function renderFolderSelect() {
+  const names = folderNames(), rows = 6;
+  S.folderSel = clamp(S.folderSel, 0, Math.max(0, names.length - 1));
+  const first = firstVisible(S.folderSel, names.length, rows);
+  let list = '';
+  if (!names.length) list = `<div class="fs-empty">Chưa có folder nào.<br>Bấm Y để tạo folder và gán game.</div>`;
+  for (let i = first; i < Math.min(names.length, first + rows); i++) {
+    const nm = names[i], c = folderColor(nm), sel = i === S.folderSel;
+    const danger = sel && S.pendingDelete === nm;
+    list += `<div class="fs-row${sel ? ' sel' : ''}${danger ? ' danger' : ''}" data-row="${i}">
+      <span class="dot" style="background:${rgb(c)}"></span><span class="name">${esc(nm)}</span>
+      <span class="count">${resolve(nm).length} game</span></div>`;
+  }
+  const warn = S.pendingDelete ? `<div class="fs-warn">Bấm − lần nữa để xóa “${esc(S.pendingDelete)}”. Game sẽ về ${UNASSIGNED}.</div>` : '';
+  return `<div class="glass fs">
+      <div class="panel-title"><b>Chọn folder</b><span>${names.length} folder</span></div>
+      ${list}${warn}</div>` +
+    chromeHTML('<span>Chọn folder</span>', [['A', 'Chọn', 'A', true], ['Y', 'Gán game', 'Y'], ['L/R', 'Đổi nền', 'R'], ['−', 'Xóa', 'MINUS'], ['X', 'Làm mới', 'X'], ['+', 'Thoát', 'PLUS']]);
+}
+
+function renderWheel() {
+  const c = folderColor(S.current);
+  const ctx = `<span class="dot" style="background:${rgb(c)}"></span><span>${esc(S.current)}</span>`;
+  if (!S.items.length) {
+    return `<div class="glass empty"><b>Folder này chưa có game</b><span>Bấm B để quay lại, rồi Y để gán game vào folder.</span></div>` +
+      chromeHTML(ctx, [['B', 'Quay lại', 'B'], ['X', 'Làm mới', 'X']]);
+  }
+  return `<div class="band"></div><div id="cards"></div>
+    <div class="flash"></div><div class="needle"></div><div class="tri top"></div><div class="tri bot"></div><div class="gem"></div>
+    <div class="cta${S.spinning ? ' hide' : ''}" data-act="A"><span class="k">A</span>${S.finished ? 'Quay lại lần nữa' : 'Quay'} · ${S.items.length} game</div>` +
+    chromeHTML(ctx, [['A', 'Quay', 'A', true], ['B', 'Quay lại', 'B'], ['X', 'Làm mới', 'X']], S.spinning ? 'Đang quay…' : '');
+}
+
+function renderResult() {
+  const g = S.winner, c = folderColor(S.current);
+  const ctx = `<span class="dot" style="background:${rgb(c)}"></span><span>${esc(S.current)}</span>`;
+  if (!g) return chromeHTML(ctx, [['B', 'Quay lại', 'B']]);
+  const msg = S.resultMsg ? `<div class="msg ${S.resultKind}">${esc(S.resultMsg)}</div>` : '';
+  return `<div class="dim"></div><div class="halo"></div>
+    <div class="card win-card" style="border-color:${rgb(c, .9)}"><div class="icon" style="background:${g.bg}">${esc(g.tag)}</div><div class="cname">${esc(g.name)}</div></div>
+    <div class="win-name">${esc(g.name)}</div>
+    <div class="win-sub"><div class="chip"><span class="dot" style="background:${rgb(c)};width:9px;height:9px;box-shadow:none"></span>${esc(S.current)} · ${esc(g.author)}</div></div>
+    ${msg}` +
+    chromeHTML(ctx, [['A', 'Mở game', 'A', true], ['B', 'Quay lại', 'B']], S.launching ? 'Đang mở game…' : '');
+}
+
+function renderAssign() {
+  const rows = 6, folders = Object.keys(S.folders).sort();
+  const opts = [...folders.map(f => ({ label: f, color: folderColor(f) })),
+    { label: `${UNASSIGNED} (bỏ khỏi folder)`, color: UNASSIGNED_COLOR, special: true },
+    { label: '+ Tạo folder mới', create: true }];
+  S.aGame = clamp(S.aGame, 0, GAMES.length - 1); S.aFolder = clamp(S.aFolder, 0, opts.length - 1);
+  const gf = firstVisible(S.aGame, GAMES.length, rows), of = firstVisible(S.aFolder, opts.length, rows);
+  let left = '', right = '';
+  for (let i = gf; i < Math.min(GAMES.length, gf + rows); i++) {
+    const g = GAMES[i], f = folderOf(g.id);
+    left += `<div class="a-row${i === S.aGame ? ' sel' : ''}" data-game="${i}">
+      <span class="mini" style="background:${g.bg}">${esc(g.tag)}</span><span class="nm">${esc(g.name)}</span>
+      <span class="fchip"><span class="dot" style="background:${rgb(folderColor(f))}"></span><span>${esc(f)}</span></span></div>`;
+  }
+  for (let i = of; i < Math.min(opts.length, of + rows); i++) {
+    const o = opts[i];
+    right += `<div class="a-row${i === S.aFolder ? ' sel' : ''}${o.special ? ' special' : ''}${o.create ? ' create' : ''}" data-target="${i}">
+      ${o.create ? '' : `<span class="dot" style="background:${rgb(o.color)}"></span>`}<span class="nm">${esc(o.label)}</span></div>`;
+  }
+  const onG = S.aFocus === 'games';
+  return `<div class="glass assign">
+      <div class="col games ${onG ? 'on' : 'off'}"><div class="col-h"><b>Game</b><span>${S.aGame + 1}/${GAMES.length}</span></div>${left}</div>
+      <div class="col targets ${onG ? 'off' : 'on'}"><div class="col-h"><b>Folder đích</b><span>${folders.length} folder</span></div>${right}</div>
+    </div>` +
+    chromeHTML('<span>Gán game vào folder</span>', onG
+      ? [['A', 'Chọn folder', 'A', true], ['L/R', 'Trang', 'R'], ['B', 'Quay lại', 'B'], ['X', 'Làm mới', 'X']]
+      : [['A', 'Gán', 'A', true], ['←', 'Danh sách game', 'LEFT'], ['B', 'Quay lại', 'B']]);
+}
+
+// Đổi màn: chuyển cảnh fade + trượt 170 ms.
+function go(screen, opt = {}) {
+  S.screen = screen; S.pendingDelete = '';
+  if (screen !== 'Result') { S.resultMsg = ''; S.launching = false; }
+  render(true);
+  if (opt.burst) { spawnWinBurst(); }
+}
+function enterWheel(name) {
+  S.current = name; setItems(resolve(name)); go('Wheel');
+}
+
+// =============================================================================
+// Input (giống bố cục nút trong ui.cpp)
+// =============================================================================
+function press(btn) {
+  ensureAudio();
+  if (S.spinning && btn !== 'PLUS') return;
+  if (S.launching && btn !== 'B') return;
+  if (btn === 'X' && S.screen !== 'Result') { toast(`Đã quét lại · ${GAMES.length} game`); render(); return; }
+  if (S.screen === 'FolderSelect') inputFolder(btn);
+  else if (S.screen === 'Wheel') inputWheel(btn);
+  else if (S.screen === 'Result') inputResult(btn);
+  else inputAssign(btn);
+}
+function inputFolder(btn) {
+  const names = folderNames(), n = names.length;
+  if (btn === 'DOWN' || btn === 'UP') {
+    S.folderSel = clamp(S.folderSel + (btn === 'DOWN' ? 1 : -1), 0, Math.max(0, n - 1));
+    S.pendingDelete = ''; render();
+  } else if (btn === 'L' || btn === 'R') setBackground(S.bg + (btn === 'R' ? 1 : -1), true);
+  else if (btn === 'Y') { S.aFocus = 'games'; go('Assign'); }
+  else if (btn === 'PLUS') toast('(Preview) + thoát app trên máy thật');
+  else if (!n) return;
+  else if (btn === 'A') enterWheel(names[S.folderSel]);
+  else if (btn === 'MINUS' && names[S.folderSel] !== UNASSIGNED) {
+    const nm = names[S.folderSel];
+    if (S.pendingDelete === nm) { delete S.folders[nm]; S.pendingDelete = ''; toast(`Đã xóa folder ${nm}`); }
+    else S.pendingDelete = nm;
+    render();
+  }
+}
+function inputWheel(btn) {
+  if (btn === 'A') spin();
+  else if (btn === 'B') go('FolderSelect');
+}
+function inputResult(btn) {
+  if (btn === 'A' && S.winner && !S.launching) {
+    S.launching = true; S.resultKind = 'ok'; S.resultMsg = 'Đang mở game…';
+    render();
+    setTimeout(() => { if (S.launching) toast('(Preview) Trên máy thật hệ thống đóng app rồi mở game'); }, 900);
+  } else if (btn === 'B') { S.launching = false; S.resultMsg = ''; go('Wheel'); }   // dải giữ nguyên chỗ dừng, như C++
+}
+function inputAssign(btn) {
+  const folders = Object.keys(S.folders).sort(), optsN = folders.length + 2;
+  if (btn === 'B') { go('FolderSelect'); return; }
+  if (btn === 'RIGHT') S.aFocus = 'targets';
+  else if (btn === 'LEFT') S.aFocus = 'games';
+  else if (btn === 'UP' || btn === 'DOWN' || btn === 'L' || btn === 'R') {
+    const step = { UP: -1, DOWN: 1, L: -6, R: 6 }[btn];
+    if (S.aFocus === 'games') S.aGame = clamp(S.aGame + step, 0, GAMES.length - 1);
+    else S.aFolder = clamp(S.aFolder + step, 0, optsN - 1);
+  } else if (btn === 'A') {
+    if (S.aFocus === 'games') S.aFocus = 'targets';
+    else if (S.aFolder === optsN - 1) {
+      const nm = (prompt('Tên folder mới (bàn phím ảo swkbd trên máy thật):') || '').trim();
+      if (nm && nm !== UNASSIGNED) { S.folders[nm] = S.folders[nm] || []; S.aFolder = Object.keys(S.folders).sort().indexOf(nm); toast(`Đã tạo folder ${nm}`); }
+    } else {
+      const g = GAMES[S.aGame];
+      for (const v of Object.values(S.folders)) { const k = v.indexOf(g.id); if (k >= 0) v.splice(k, 1); }
+      const target = S.aFolder < folders.length ? folders[S.aFolder] : UNASSIGNED;
+      if (target !== UNASSIGNED) S.folders[target].push(g.id);
+      toast(`Đã chuyển ${g.name} vào ${target}`);
+      S.aFocus = 'games'; S.aGame = Math.min(S.aGame + 1, GAMES.length - 1);
+    }
+  }
+  render();
+}
+
+const KEYMAP = {
+  ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT',
+  Enter: 'A', ' ': 'A', a: 'A', Escape: 'B', Backspace: 'B', b: 'B', x: 'X', y: 'Y',
+  q: 'L', e: 'R', '-': 'MINUS', '+': 'PLUS', '=': 'PLUS',
+};
+window.addEventListener('keydown', ev => {
+  if (ev.target.tagName === 'INPUT') return;
+  const btn = KEYMAP[ev.key] || KEYMAP[ev.key.toLowerCase()];
+  if (!btn) return;
+  ev.preventDefault();
+  press(btn);
+});
+$('ui').addEventListener('click', ev => {
+  const h = ev.target.closest('[data-act]');
+  if (h) return press(h.dataset.act);
+  const row = ev.target.closest('[data-row]');
+  if (row) { const i = +row.dataset.row; if (i === S.folderSel) press('A'); else { S.folderSel = i; S.pendingDelete = ''; render(); } return; }
+  const gr = ev.target.closest('[data-game]');
+  if (gr) { S.aFocus = 'games'; S.aGame = +gr.dataset.game; render(); return; }
+  const tr = ev.target.closest('[data-target]');
+  if (tr) { const i = +tr.dataset.target; if (S.aFocus === 'targets' && i === S.aFolder) press('A'); else { S.aFocus = 'targets'; S.aFolder = i; render(); } }
+});
+
+// =============================================================================
+// Thanh công cụ
+// =============================================================================
+function setState(st) {
+  S.spinning = false; sparks = [];
+  const firstFull = Object.keys(S.folders).sort().find(k => S.folders[k].length) || UNASSIGNED;
+  if (st === 'FolderSelect') go('FolderSelect');
+  else if (st === 'Assign') { S.aFocus = 'games'; go('Assign'); }
+  else if (st === 'Wheel') enterWheel(firstFull);
+  else if (st === 'Empty') { const empty = Object.keys(S.folders).find(k => !S.folders[k].length) || 'Folder rỗng (test)'; S.folders[empty] = S.folders[empty] || []; enterWheel(empty); }
+  else if (st === 'Result' || st === 'Error') {
+    S.resultMsg = ''; S.resultKind = ''; S.launching = false;
+    S.current = firstFull; setItems(resolve(firstFull));
+    const wi = randBelow(S.items.length);
+    S.winner = S.items[wi]; S.strip[S.target] = wi; S.offset = S.target * PITCH + CARD_W / 2; S.finished = true;
+    go('Result', { burst: st === 'Result' });
+    if (st === 'Error') { S.resultKind = 'err'; S.resultMsg = ERROR_TEXT; render(); }
+    else { ensureAudio(); play(winBuf); }
+  }
+}
+document.querySelectorAll('[data-state]').forEach(b => b.addEventListener('click', () => setState(b.dataset.state)));
+BACKGROUNDS.forEach((b, i) => {
+  const t = document.createElement('button');
+  t.className = 'tb-thumb'; t.title = `${i + 1}. ${b.name}`; t.style.backgroundImage = `url("${b.file}")`;
+  t.addEventListener('click', () => setBackground(i, true));
+  $('bgPicker').appendChild(t);
+});
+$('btnFit').onclick = () => { S.fit = true; layout(); };
+$('btnOne').onclick = () => { S.fit = false; layout(); };
+$('btnSound').onclick = () => { S.sound = !S.sound; if (S.sound) ensureAudio(); syncToolbar(); };
+
+function syncToolbar() {
+  const map = { FolderSelect: 'FolderSelect', Wheel: S.items.length ? 'Wheel' : 'Empty', Result: S.resultKind === 'err' && S.resultMsg ? 'Error' : 'Result', Assign: 'Assign' };
+  document.querySelectorAll('[data-state]').forEach(b => b.classList.toggle('active', b.dataset.state === map[S.screen]));
+  document.querySelectorAll('.tb-thumb').forEach((t, i) => t.classList.toggle('active', i === S.bg));
+  $('btnFit').classList.toggle('active', S.fit); $('btnOne').classList.toggle('active', !S.fit);
+  $('btnSound').textContent = `Âm thanh: ${S.sound ? 'Bật' : 'Tắt'}`;
+}
+
+function layout() {
+  const stage = $('stage'), frame = $('frame'), screen = $('screen');
+  stage.classList.toggle('one', !S.fit);
+  let s = 1;
+  if (S.fit) s = Math.min((stage.clientWidth - 24) / W, (stage.clientHeight - 24) / H);
+  s = Math.max(0.2, s);
+  frame.style.width = `${W * s}px`; frame.style.height = `${H * s}px`;
+  screen.style.transform = `scale(${s})`;
+  syncToolbar();
+}
+new ResizeObserver(layout).observe($('stage'));
+
+document.fonts.ready.then(() => {
+  const ok = document.fonts.check('700 16px BVP') && [...document.fonts].some(f => f.family.replace(/"/g, '') === 'BVP' && f.status === 'loaded');
+  $('fontNote').innerHTML = ok ? '<span class="tb-ok">Font: Be Vietnam Pro ✓</span>'
+    : '<span class="tb-warn">Font: đang dùng font hệ thống (chạy <b>python -m http.server</b> ở gốc repo để nạp Be Vietnam Pro)</span>';
+});
+
+// =============================================================================
+// Vòng lặp 60 fps
+// =============================================================================
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  stepSpin(now);
+  if (S.screen === 'Wheel') updateStripDom();
+  drawAmbient(dt, now);
+  drawSparks(dt);
+  requestAnimationFrame(frame);
+}
+
+// Mở thẳng một trạng thái / nền qua URL, ví dụ: ui-preview.html#Result&bg=2
+const hash = new URLSearchParams(location.hash.slice(1).replace(/^([A-Za-z]+)(&|$)/, 'state=$1$2'));
+setBackground(clamp(+(hash.get('bg') || 1) - 1, 0, BACKGROUNDS.length - 1), false);
+render(true);
+if (hash.get('state')) setState(hash.get('state'));
+layout();
+requestAnimationFrame(frame);
+</script>
 </body>
 </html>
