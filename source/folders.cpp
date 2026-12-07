@@ -217,6 +217,9 @@ bool folders_load(FolderStore& s) {
     }
     std::fclose(f);
 
+    // Bỏ BOM UTF-8 (Notepad trên Windows hay thêm khi người dùng sửa tay): không phải file hỏng.
+    if (ok && text.size() >= 3 && text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+
     std::map<std::string, std::vector<u64>> parsed;
     if (ok) ok = Parser(text).parse(parsed);
     if (!ok) {

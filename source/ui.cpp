@@ -99,6 +99,10 @@ struct UiVisualState {
     int winner_tex_w = 0;
     int winner_tex_h = 0;
 
+    // Kết quả truncate_ellipsis theo (cỡ chữ, max_w, chuỗi): cắt chuỗi gọi TTF_SizeUTF8 một lần cho mỗi
+    // ký tự bị bỏ, không nên lặp lại 60 lần/giây. Xóa cùng text_cache_ (App::clear_text_cache).
+    std::unordered_map<std::string, std::string> trunc_cache;
+
     // Lỗi mở game nhiều dòng ở màn Result (trước đây tạo + hủy texture ở mỗi khung hình).
     std::string error_tex_text;
     SDL_Texture* error_tex = nullptr;
@@ -280,6 +284,19 @@ std::string truncate_ellipsis(TTF_Font* font, const std::string& text, int max_w
     return out.empty() ? std::string(kDots) : out + kDots;
 }
 
+// truncate_ellipsis có cache (dùng trong vòng lặp vẽ).
+const std::string& truncate_cached(FontRole role, const std::string& text, int max_w) {
+    std::string key;
+    key.reserve(text.size() + 12);
+    key += static_cast<char>(role);
+    key += std::to_string(max_w);
+    key += '\x01';
+    key += text;
+    auto it = g_ui.trunc_cache.find(key);
+    if (it != g_ui.trunc_cache.end()) return it->second;
+    return g_ui.trunc_cache.emplace(std::move(key), truncate_ellipsis(g_ui.font_for(role), text, max_w)).first->second;
+}
+
 SDL_Texture* cached_text(SDL_Renderer* renderer,
                          std::unordered_map<std::string, SDL_Texture*>& cache,
                          FontRole role,
@@ -328,7 +345,7 @@ int render_text(SDL_Renderer* renderer,
                 bool center_x = false) {
     TTF_Font* f = g_ui.font_for(role);
     if (!f || text.empty()) return 0;
-    const std::string shown = max_w > 0 ? truncate_ellipsis(f, text, max_w) : text;
+    const std::string& shown = max_w > 0 ? truncate_cached(role, text, max_w) : text;
     int w = 0, h = 0;
     SDL_Texture* t = cached_text(renderer, cache, role, shown, color, w, h);
     if (!t) return 0;
@@ -878,7 +895,7 @@ void App::render() {
     }
 
     SDL_RenderPresent(renderer_);
-    if (text_cache_.size() > kTextCacheMax) clear_text_cache();
+    if (text_cache_.size() > kTextCacheMax || g_ui.trunc_cache.size() > kTextCacheMax * 2) clear_text_cache();
 }
 
 void App::render_folder_select() {
@@ -1336,7 +1353,7 @@ void App::draw_header(const std::string& title) {
     render_text(renderer_, text_cache_, FontRole::Title, title, 54, 19, kWhite, 700);
 
     if (!status_.empty()) {
-        const std::string shown = truncate_ellipsis(g_ui.font_hint, status_, 430);
+        const std::string& shown = truncate_cached(FontRole::Hint, status_, 430);
         const int sw = measure_width(g_ui.font_hint, shown);
         const int pill_w = std::min(460, sw + 30);
         SDL_Rect pill{kScreenW - 36 - pill_w, 20, pill_w, 34};
@@ -1359,4 +1376,5 @@ void App::clear_text_cache() {
         if (kv.second) SDL_DestroyTexture(kv.second);
     }
     text_cache_.clear();
+    g_ui.trunc_cache.clear();
 }

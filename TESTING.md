@@ -10,6 +10,8 @@ Tài liệu này liệt kê đầy đủ các kịch bản cần test trực ti�
 
 ## 1. Giao diện, Font tiếng Việt & Điều khiển cơ bản
 
+- [ ] **Icon trong hbmenu**: `Game Wheel` hiện đúng icon `wheel.jpg`, tác giả `Duy18ND`, phiên bản `0.1.0`.
+
 - [ ] **Font tiếng Việt có dấu**: chữ có dấu phức tạp (*"Chưa phân loại"*, *"Làm mới"*, *"Đang quét danh sách game..."*, *"Gán game vào folder"*, *"Quay lại quay tiếp"*) hiển thị sắc nét, không bị ô vuông (`□`) hay rớt dấu.
 - [ ] **Hiển thị cầm tay & Docked**: chữ dễ đọc khi cầm tay; cắm/rút dock không bị lệch bố cục hay cắt thanh gợi ý ở chân màn hình.
 - [ ] **Thanh gợi ý nút cố định**: thanh chân màn hình luôn cố định ở đáy ở cả 4 màn hình; các huy hiệu nút (`A`, `B`, `X`, `Y`, `-`, `+`, `L/R`) rõ ràng, dễ phân biệt.
@@ -52,6 +54,11 @@ Tài liệu này liệt kê đầy đủ các kịch bản cần test trực ti�
 - [ ] **Cuộn danh sách dài**:
   - Ở `FolderSelect` (khi có > 7 folder): cuộn lên/xuống mượt, mục chọn luôn nằm trong khung, thanh cuộn bên phải di chuyển đúng.
   - Ở `Assign`: dùng `L` / `R` lật trang nhanh 8 dòng, icon nạp dần không gây giật.
+- [ ] **Bộ nhớ với thư viện lớn (200+ game, chạy qua Album)**: vào lần lượt nhiều folder, cuộn hết màn `Assign`
+      rồi quay vài lần. App không bị đóng vì hết bộ nhớ. Icon của folder cũ được giải phóng và nạp lại khi quay về.
+- [ ] **Icon hỏng**: dùng hex editor ghi dữ liệu rác lên nửa sau của một file `sdmc:/switch/wheel/cache/<TID>.bin`
+      (phần JPEG), giữ nguyên 20 byte đầu (header). Thẻ của game đó hiện ô giữ chỗ và dải **không giật** khi quay.
+      Xóa file `.bin` đó rồi bấm `X`: icon được tạo lại từ hệ thống.
 - [ ] **Tạo & xóa folder**:
   - Ở `Assign`, chọn **"+ Tạo folder mới"**: bàn phím ảo (`swkbd`) mở lên ở Title Takeover; nhập tên có dấu tiếng Việt -> tạo thành công, ghi vào `sdmc:/switch/wheel/folders.json`.
   - Gán nhiều game liên tiếp -> con trỏ tự chuyển về cột game và nhảy xuống game kế tiếp; thoát app (`+`) rồi mở lại -> dữ liệu vẫn giữ nguyên.
@@ -61,6 +68,9 @@ Tài liệu này liệt kê đầy đủ các kịch bản cần test trực ti�
 
 ## 5. Trường hợp `folders.json` hỏng
 
+- [ ] Sửa tay `folders.json` hợp lệ bằng **Notepad trên Windows** (lưu kiểu "UTF-8 with BOM", xuống dòng CRLF),
+      tên folder có dấu tiếng Việt và emoji: app đọc bình thường, **không** báo hỏng, không tạo `.bak`.
+      Emoji hiện thành ô vuông vì font Be Vietnam Pro không có glyph emoji; đây là điều đã biết, không phải lỗi.
 - [ ] Sửa tay `sdmc:/switch/wheel/folders.json` thành dữ liệu hỏng (thử lần lượt: cắt cụt file, thiếu dấu `}`, đổi mảng thành số, ghi chuỗi title ID không đủ 16 ký tự hex, file rỗng).
 - [ ] Mở app:
   - App **không crash**, khởi động bình thường với danh sách folder trống (tất cả game nằm ở *"Chưa phân loại"*).

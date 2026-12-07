@@ -217,9 +217,48 @@ cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy l
     nên con trỏ winner không bị hỏng.
   - Mở game thất bại: hiện banner lỗi, vẫn ở màn Result, `A` thử lại được.
 
+### Task 6, lượt 2 (kiểm tra A–Z trước khi lên máy thật, 2026-12-07)
+**Lỗi mức trung bình (đã sửa):**
+- [x] **`folders.json` có BOM UTF-8 bị coi là hỏng.** Notepad trên Windows hay lưu kiểu "UTF-8 with BOM". Người dùng
+      sửa tay xong thì lần mở sau app báo hỏng, và ở lần lưu đầu đổi file thành `.bak`, làm mất hết folder.
+      Sửa: `folders_load` bỏ 3 byte BOM ở đầu file trước khi parse.
+- [x] **Cắt chữ "..." chạy lại ở mỗi khung hình.** `render_text` gọi `truncate_ellipsis`: bỏ từng ký tự rồi gọi
+      `TTF_SizeUTF8` lại. Một tên game dài tốn hàng chục lần gọi mỗi dòng, mỗi khung, nên màn Assign có thể tới
+      vài trăm lần gọi mỗi khung. Sửa: cache kết quả theo (cỡ chữ, độ rộng, chuỗi) trong `g_ui.trunc_cache`.
+      Cache này bị xóa cùng `text_cache_`, và cũng tự xóa khi vượt 640 mục.
+
+**Kiểm thử trên PC (chạy tạm trong scratchpad, không để file trong repo):**
+- `folders.cpp` biên dịch bằng g++ 16.2 (MSYS2 devkitPro) với `-Wall -Wextra`, đường dẫn `sdmc:/` đổi sang thư mục
+  tạm. Kết quả **59/59 kiểm tra đạt**. Các ca đã chạy:
+  - Thiếu file; JSON hợp lệ có tiếng Việt, `\u` escape, emoji (UTF-8 thô và cặp surrogate); khóa trùng thì gộp,
+    ID trùng thì bỏ; khóa "Chưa phân loại" bị bỏ qua.
+  - 18 ca hỏng: rỗng, cắt cụt, ID ngắn hoặc sai hex, dấu phẩy thừa, rác sau `}`, escape sai, surrogate lẻ, ký tự
+    điều khiển, `null`, chỉ có BOM... Tất cả cho store rỗng, không crash.
+  - BOM + CRLF đọc được.
+  - File hỏng không bị đụng tới khi chưa ghi; lần ghi đầu tạo `.bak` đúng nội dung cũ; lần ghi sau không ghi đè `.bak`.
+  - Đọc/ghi lại tên có `"`, `\`, tab, emoji vẫn khớp.
+  - Assign/resolve/names: chuyển folder, gỡ về "Chưa phân loại", giữ ID game đã xóa, cài lại thì tự về folder cũ;
+    0 game thì không có "Chưa phân loại".
+  - Không bao giờ ghi folder ảo hoặc tên rỗng; store rỗng ghi ra `{}`; 200 game / 50 folder ghi rồi đọc lại khớp.
+- Glyph: script Python + fontTools lấy mọi chuỗi literal hiển thị trong `ui.cpp`, `wheel.cpp`, `launcher.cpp`,
+  `folders.h` (bỏ comment và log `printf`). Có 113 ký tự khác nhau; **thiếu 0** ở cả `BeVietnamPro-Regular.ttf`
+  lẫn `BeVietnamPro-Bold.ttf`.
+
+**Build và đóng gói:** `build.ps1 clean` rồi `build.ps1`: 0 lỗi, 0 cảnh báo. Đã đọc phần ASET bên trong `wheel.nro`
+(10 411 377 byte) để xác nhận:
+- icon trùng byte với `wheel.jpg` (256x256); NACP tên "Game Wheel";
+- romfs 1 238 796 byte chứa đủ 6 JPEG nền, 2 font và `OFL.txt`; phần code 9 129 984 byte.
+
+**Chưa có trong C++ (không phải lỗi):** đổi 6 ảnh nền bằng `L`/`R`. Ảnh đã nằm trong romfs nhưng chưa có code nạp:
+đây là phần port giao diện từ `docs/ui-preview.html`, đang chờ người dùng duyệt. Yêu cầu khi port:
+- tối đa 1 texture nền thường trực, 2 texture trong 220 ms crossfade;
+- hủy texture cũ trước khi nạp texture mới;
+- giải phóng trong `App::shutdown()` trước khi hủy renderer;
+- nếu nạp ảnh nền lỗi thì dùng nền màu `kBg`.
+
 ## Việc cần làm
 - [x] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
-- [x] Task 6: review cuối (chi tiết ở mục Task 6 phía trên)
+- [x] Task 6: review cuối (chi tiết ở 2 mục Task 6 phía trên)
 - [ ] Port giao diện mới từ `docs/ui-preview.html` sang C++ (chờ người dùng duyệt)
 - [ ] Test trên máy thật theo TESTING.md
 

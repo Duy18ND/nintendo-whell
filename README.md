@@ -23,7 +23,9 @@ Homebrew launcher (`.nro`) cho Nintendo Switch chạy Atmosphere. Ứng dụng �
 | `sdmc:/switch/wheel/folders.json.bak` | Bản sao lưu tự động nếu `folders.json` bị hỏng và app ghi lại |
 | `sdmc:/switch/wheel/cache/` | Thư mục cache tên và icon JPEG theo `<title_id>.bin` |
 
-Định dạng `folders.json` (title ID là chuỗi hex 16 ký tự):
+Định dạng `folders.json` (title ID là chuỗi hex 16 ký tự). Có thể sửa tay bằng Notepad: file có BOM UTF-8 và
+xuống dòng CRLF vẫn đọc được. File sai cú pháp không bị ghi đè âm thầm: app dùng danh sách trống, và ở lần lưu đầu
+tiên đổi tên file cũ thành `folders.json.bak`.
 
 ```json
 {
@@ -66,7 +68,9 @@ make clean
 make
 ```
 
-Kết quả là file `wheel.nro` ở thư mục gốc của project (đã tự động đóng gói thư mục `romfs/` chứa font tiếng Việt).
+Kết quả là file `wheel.nro` (~10,4 MB) ở thư mục gốc của project. File này đã tự đóng gói icon `wheel.jpg`
+và thư mục `romfs/` (font tiếng Việt + 6 ảnh nền, ~1,2 MB). Phần lớn dung lượng là thư viện SDL2 được đóng gói kèm.
+Ảnh PNG gốc trong `assets/bg_raw/` không được đóng gói và không có trên Git.
 
 ---
 
@@ -123,11 +127,28 @@ Kết quả là file `wheel.nro` ở thư mục gốc của project (đã tự �
 
 ## Xem trước giao diện trên PC
 
-Mở file [`docs/ui-preview.html`](docs/ui-preview.html) bằng trình duyệt bất kỳ để xem và thao tác thử cả 4 màn hình ở độ phân giải logic `1280x720` (hỗ trợ phím `↑↓←→`, `A`/`Enter`, `B`/`Esc`, `Y`, `X`, `-`).
+[`docs/ui-preview.html`](docs/ui-preview.html) là bản **đề xuất giao diện mới** (ảnh nền thật, panel kính, hạt
+theo cảnh, hiệu ứng 60 fps). Bản này **chưa được port sang C++**: `wheel.nro` hiện vẫn dùng giao diện nền xanh đen
+của task 5. Tính năng đổi ảnh nền bằng `L`/`R` hiện mới chỉ có trong preview.
+
+Mở bằng một web server cục bộ, vì Chrome chặn nạp font qua `file://`:
+
+```powershell
+python -m http.server 8000
+# rồi mở http://localhost:8000/docs/ui-preview.html
+```
+
+Phím: `↑↓←→`, `A` = `Enter`/`Space`, `B` = `Esc`/`Backspace`, `X`, `Y`, `L` = `Q`, `R` = `E`, `-`, `+`.
+Thanh công cụ phía trên cho chọn trạng thái (FolderSelect, Wheel, Result, Assign, 0 game, Lỗi), 6 ảnh nền và tỉ lệ
+hiển thị. Có thể mở thẳng một trạng thái qua URL, ví dụ `ui-preview.html#Result&bg=2`.
 
 ---
 
 ## Giấy phép & Ghi công
 
 - Font chữ: **Be Vietnam Pro** (`romfs/fonts/BeVietnamPro-Regular.ttf`, `romfs/fonts/BeVietnamPro-Bold.ttf`), phân phối theo giấy phép **SIL Open Font License 1.1** (xem toàn văn tại [`romfs/fonts/OFL.txt`](romfs/fonts/OFL.txt)).
-- Khung thẻ, giao diện và âm thanh tách/trúng đều được tự vẽ và tự tổng hợp bằng mã nguồn, không sử dụng bất kỳ tài nguyên nào của bên thứ ba.
+- Khung thẻ, giao diện và âm thanh tách/trúng đều được tự vẽ và tự tổng hợp bằng mã nguồn.
+- Icon ứng dụng [`wheel.jpg`](wheel.jpg) (256x256, Makefile tự nhúng vào `.nro`) và 6 ảnh nền trong
+  `romfs/backgrounds/` (JPEG 1280x720) là **ảnh minh họa có nhân vật của bên thứ ba** (Nintendo, Pokémon,
+  Hollow Knight, Celeste...). Dự án chỉ dùng cá nhân, không phát hành `.nro`. Nếu muốn chia sẻ bản build,
+  hãy thay các ảnh này bằng ảnh tự vẽ trước.
