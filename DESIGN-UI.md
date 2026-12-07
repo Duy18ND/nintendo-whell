@@ -1,0 +1,39 @@
+# DESIGN-UI: bản thiết kế giao diện (dành cho Gemini, lượt UI)
+
+Màn hình logic 1280x720. Thiết kế cho chơi cầm tay (chữ đủ lớn) và docked.
+
+## Phong cách
+- Nền tối, gần như đen xanh, một màu nhấn duy nhất (đề xuất cam hoặc cyan, chọn một).
+- Khung thẻ tự vẽ: hình chữ nhật bo góc, viền màu theo folder. KHÔNG dùng asset của Valve/CS2.
+- Font sans-serif đậm cho tên game, nhạt cho gợi ý nút. Hỗ trợ tiếng Việt có dấu (kiểm tra font có glyph).
+- Không có âm thanh.
+
+## Màn hình 1: FolderSelect
+- Danh sách folder dọc ở giữa, mục đang chọn phóng to nhẹ và có viền sáng.
+- Mỗi dòng: tên folder + số game.
+- Chân màn hình: `A` Chọn · `Y` Gán game · `X` Làm mới · `+` Thoát.
+
+## Màn hình 2: Wheel (case opening)
+- Dải thẻ ngang chiếm khoảng 1/3 chiều cao màn hình, đặt giữa.
+- Mỗi thẻ rộng ~200 px: icon 128x128 ở trên, tên game bên dưới (tối đa 2 dòng, cắt "...").
+- Vạch chỉ dọc cố định ở giữa màn hình (màu nhấn), có tam giác nhỏ ở trên và dưới.
+- Hai mép trái/phải mờ dần (gradient) để thẻ "vào" và "ra" mượt.
+- Khi dải chạy, thẻ gần vạch hơi sáng hơn thẻ xa.
+- Chân màn hình: `A` Quay · `B` Quay lại · `X` Làm mới.
+- Nếu không có game: thông báo giữa màn hình "Folder này chưa có game".
+
+## Màn hình 3: Result
+- Khi dải dừng: thẻ trúng phóng to ~1.3x, nền mờ phía sau, viền sáng nhấp nháy nhẹ.
+- Tên game lớn bên dưới.
+- `A` Mở game · `B` Quay lại quay tiếp.
+- Nếu mở thất bại: hiện thông báo lỗi ngắn (dùng launcher_error_text).
+
+## Màn hình 4: Assign
+- Hai cột: trái = danh sách game (icon nhỏ + tên), phải = danh sách folder.
+- `A` Gán game đang chọn vào folder đang chọn · `B` Quay lại.
+
+## Quy tắc
+- Thanh gợi ý nút luôn nằm cố định ở chân màn hình.
+- Chuyển cảnh nhanh, tối đa ~200 ms. Không hiệu ứng nặng.
+- Chỉ vẽ thẻ nằm trong màn hình để tiết kiệm RAM/GPU.
+- Được phép sửa: `ui.cpp`, phần vẽ trong `wheel.cpp`, thư mục `romfs/`. Không đổi logic game/folder/launcher.

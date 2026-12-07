@@ -1,0 +1,96 @@
+# ARCHITECTURE: Switch Game Wheel
+
+## 1. Mục tiêu
+- Đọc toàn bộ game đang cài, hiển thị icon + tên.
+- Chia folder (do app tự quản lý vì Switch không có folder gốc).
+- Chọn folder, bấm A: dải thẻ ngang chạy qua vạch giữa rồi dừng ở game trúng (kiểu case opening, không âm thanh).
+- Mở game trúng.
+- Game mới cài hoặc đã xóa tự cập nhật nhờ quét lại danh sách mỗi lần mở app, mỗi lần vào màn hình quay và khi bấm nút làm mới.
+
+## 2. Luồng màn hình
+```
+Start -> [FolderSelect] --A--> [Wheel] --(dừng)--> [Result] --A--> Launch game
+              |  Y                  |  B (quay lại)       |  B (quay lại Wheel)
+              v                     v
+          [Assign]            [FolderSelect]
+ (gán game vào folder)
+```
+Nút `X` ở mọi màn hình: làm mới danh sách game. `+` thoát app.
+
+## 3. Module và interface công khai
+
+| File | Trách nhiệm |
+|---|---|
+| `games.h/.cpp` | Quét game đã cài, lấy tên + icon, cache icon, tạo texture |
+| `folders.h/.cpp` | Đọc/ghi `folders.json`, phân nhóm game, nhóm "Chưa phân loại" |
+| `wheel.h/.cpp` | Máy trạng thái và vẽ dải thẻ case-opening |
+| `launcher.h/.cpp` | Mở game theo title ID |
+| `ui.h/.cpp` | Điều phối màn hình, nhập liệu Joy-Con, vẽ chung (font, nút gợi ý) |
+| `main.cpp` | Khởi tạo/giải phóng libnx + SDL2, vòng lặp chính |
+
+### games
+```cpp
+struct GameEntry {
+    u64 title_id;
+    std::string name;
+    std::string author;
+    u32 version;                    // dùng để làm mới icon cache khi game cập nhật
+    std::vector<uint8_t> icon_jpeg; // dữ liệu JPEG thô (có thể rỗng)
+    SDL_Texture* icon = nullptr;    // texture đã thu nhỏ, do games_ensure_texture tạo
+};
+bool games_init();
+void games_exit();
+// Quét lại, trả về chỉ game đang cài thật sự. Ghi giữ texture cũ nếu title_id + version không đổi.
+bool games_refresh(std::vector<GameEntry>& games);
+bool games_ensure_texture(SDL_Renderer* r, GameEntry& g, int size /*128*/);
+void games_free_textures(std::vector<GameEntry>& games);
+```
+
+### folders
+```cpp
+constexpr const char* kUnassigned = "Chưa phân loại";
+struct FolderStore { std::map<std::string, std::vector<u64>> folders; };
+bool folders_load(FolderStore& s);   // thiếu hoặc hỏng file -> store rỗng, trả false nhưng KHÔNG crash
+bool folders_save(const FolderStore& s);
+std::vector<std::string> folders_names(const FolderStore& s, const std::vector<GameEntry>& games); // gồm kUnassigned nếu còn game chưa gán
+std::vector<GameEntry*> folders_resolve(const FolderStore& s, const std::string& folder, std::vector<GameEntry>& games);
+void folders_assign(FolderStore& s, u64 title_id, const std::string& folder);
+```
+Quy tắc: title ID của game đã xóa vẫn giữ trong JSON (chỉ bị ẩn khi hiển thị) để cài lại thì về đúng folder cũ.
+Định dạng JSON: title ID là chuỗi hex 16 ký tự.
+```json
+{ "RPG": ["0100000000010000", "01007EF00011E000"], "Co-op": [] }
+```
+
+### wheel
+```cpp
+class CaseWheel {
+public:
+    void set_items(std::vector<GameEntry*> items);
+    bool spin();                      // false nếu < 1 game; chọn winner trước bằng randomGet64
+    void update(double dt);           // easing-out 6-8 giây
+    void render(SDL_Renderer* r, TTF_Font* font);
+    bool finished() const;
+    GameEntry* winner() const;
+};
+```
+Thiết kế: dải = danh sách lặp 30-60 lần, thẻ trúng đặt gần cuối, cộng độ lệch ngẫu nhiên trong thẻ. Chỉ vẽ thẻ nằm trong màn hình. Trường hợp 1 game: vẫn quay (lặp một game). Trường hợp 0 game: hiện thông báo.
+
+### launcher
+```cpp
+enum class LaunchResult { Ok, NotInstalled, Unsupported, Failed };
+LaunchResult launcher_launch(u64 title_id);
+const char* launcher_error_text(LaunchResult r);
+```
+Không treo khi thất bại: trả mã lỗi để UI hiện thông báo.
+
+## 4. Khởi tạo / giải phóng (main.cpp)
+`socketInitializeDefault()` + `nxlinkStdio()` (chỉ phục vụ log), `nsInitialize()` (qua games_init), `romfsInit()` nếu dùng font trong romfs, SDL_Init (video + joystick), TTF_Init, IMG_Init. Giải phóng theo thứ tự ngược lại.
+
+## 5. Ràng buộc
+- Màn hình 1280x720 (docked 1920x1080 vẫn dùng logic 1280x720 rồi scale).
+- Chạy qua album (applet mode) bị giới hạn RAM: chỉ giữ texture cho thẻ cần thiết, icon thu nhỏ 128x128.
+- Cache icon trên SD, nạp lại khi `version` đổi.
+
+## 6. Rủi ro API libnx
+Xem STATUS.md mục "Rủi ro / chưa xác minh". Điểm rủi ro cao nhất là `launcher_launch` và hàm kiểm tra game thực sự đang cài (loại game archived).
