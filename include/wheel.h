@@ -11,6 +11,7 @@ public:
     // Gọi lại sau mỗi lần games_refresh (con trỏ cũ hỏng). Không gọi khi đang quay.
     // Gọi set_items({}) trước khi hủy renderer để giải phóng texture tên.
     void set_items(std::vector<GameEntry*> items);
+    void set_folder_color(SDL_Color color);  // màu viền thẻ theo folder (DESIGN-UI.md)
     bool spin();                       // false nếu không có game. Chọn winner trước bằng randomGet64.
     void update(double dt_seconds);    // easing-out, tổng 6-8 giây
     void render(SDL_Renderer* r, TTF_Font* font);
@@ -37,5 +38,6 @@ private:
     std::vector<int> strip_;     // chỉ số vào items_ cho từng thẻ trên dải
     int target_ = 0;             // vị trí thẻ trúng trên dải
     long last_card_ = 0;         // thẻ đang nằm dưới vạch ở khung trước (để phát tiếng tách)
+    SDL_Color folder_color_{0, 212, 255, 255};
     std::unordered_map<u64, SDL_Texture*> name_cache_;
 };

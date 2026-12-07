@@ -1,6 +1,6 @@
 # STATUS
 
-Cập nhật lần cuối: task 4 (mở game, Opus 5.5). Chưa test trên máy thật.
+Cập nhật lần cuối: task 5 (giao diện theo DESIGN-UI.md, font OFL romfs, README.md, TESTING.md). Chưa test trên máy thật.
 Cách chia task và model: xem AGENT-PROMPTS.md.
 
 ## Cách build
@@ -119,6 +119,26 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
       lại bằng đúng logic lọc của games.cpp, không chép lại code thẻ/ncm); `launcher_is_applet_with_suspended_app()`
       trong launcher.h (UI cần để quyết định bật âm thanh). ARCHITECTURE.md đã thêm hai hàm này.
 - [x] Thông báo lỗi tiếng Việt có dấu, có hướng dẫn cách xử lý cho từng mã.
+### Task 5 (giao diện, font romfs, tài liệu)
+- [x] `romfs/fonts/`: nhúng bộ font **Be Vietnam Pro** (`BeVietnamPro-Regular.ttf` ~133 KB, `BeVietnamPro-Bold.ttf` ~140 KB)
+      cùng `OFL.txt` (SIL Open Font License 1.1). Đã kiểm tra bảng `cmap` của cả hai file: đủ 100% glyph tiếng Việt
+      có dấu và mọi ký tự hiển thị trong UI (`missing = []`). Lưu ý: nếu game có tiêu đề tiếng Nhật/Trung/Hàn (CJK)
+      thì Be Vietnam Pro không có glyph CJK (chưa ghép fallback theo ký tự; fallback font hệ thống chỉ dùng khi không mở được romfs).
+- [x] `ui.cpp`: hoàn thiện giao diện 1280x720 logic (`SDL_RenderSetLogicalSize`) nền xanh đen + 1 màu nhấn Cyan (`#00D4FF`),
+      không dùng asset Valve/CS2 hay bên thứ ba, giữ nguyên logic `games` / `folders` / `launcher` / `sound` / `rumble`:
+      - Gọi `romfsInit()` / `romfsExit()` trong `App::init()` / `App::shutdown()`, mở nhiều cỡ chữ (title, bold, card, winner 34pt, regular, hint, badge), dự phòng font hệ thống `pl` nếu romfs lỗi.
+      - Header có thanh nhấn dọc + pill trạng thái; thanh gợi ý nút cố định ở chân màn hình với huy hiệu Joy-Con (`A`, `B`, `X`, `Y`, `-`, `+`, `L/R`, `<`).
+      - `FolderSelect`: danh sách dọc ở giữa, mục chọn phóng to nhẹ + viền sáng Cyan + quầng nhẹ, vạch màu theo folder + pill số game, thanh cuộn dọc.
+      - `Wheel`: nhãn ngữ cảnh folder ở trên, dải thẻ ở giữa (~1/3 chiều cao), gợi ý trạng thái bên dưới.
+      - `Result`: nền mờ tối, hiệu ứng mở ~180 ms, thẻ trúng phóng to ~1.3x + viền Cyan nhấp nháy nhẹ, tên game cỡ lớn 34pt căn giữa (cache texture), banner lỗi/đang mở game rõ ràng.
+      - `Assign`: 2 cột có khung viền báo cột đang focus, icon nhỏ + tên + tag màu folder, nút "+ Tạo folder mới" nổi bật.
+      - Chuyển cảnh mượt ~160 ms (fade nhẹ, không cấp phát render target để tiết kiệm RAM applet mode).
+- [x] `wheel.cpp` + `wheel.h`: chỉ sửa phần vẽ theo DESIGN-UI.md, giữ nguyên toàn bộ logic quay/random/easing/âm thanh/rung:
+      - Khung thẻ bo góc tự vẽ bằng `SDL_RenderFillRect`, có dải màu & viền màu theo folder; thẻ gần vạch chỉ sáng hơn thẻ xa; 2 mép mờ dần 30 bước; vạch chỉ giữa Cyan có quầng nhẹ và 2 tam giác trên/dưới vẽ bằng scanline (không còn phụ thuộc `SDL_RenderGeometry`).
+      - Tên game trên thẻ tự xuống tối đa 2 dòng theo từ và cắt UTF-8 an toàn bằng `"..."`.
+      - **Bổ sung interface không phá vỡ tương thích trong `wheel.h`**: thêm `void set_folder_color(SDL_Color color)` (mặc định Cyan) để `ui.cpp` truyền màu viền thẻ theo folder đúng yêu cầu DESIGN-UI.md.
+- [x] `docs/ui-preview.html`: bản preview tương tác `1280x720` trên trình duyệt (dùng trực tiếp font trong `romfs/fonts/`) để xem UI/UX cả 4 màn hình trước khi test trên máy.
+- [x] `README.md` (cách build Windows/Linux/macOS, cài đặt SD/nxlink, điều khiển, đường dẫn SD, giấy phép font OFL) và `TESTING.md` (checklist test máy thật đủ 8 nhóm ca, gồm 0/1/nhiều game, JSON hỏng, game mới cài, game đã xóa/rút thẻ, mở game thất bại).
 
 ## Lệch giữa tài liệu và code (đã biết)
 - **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
@@ -127,7 +147,7 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
   ARCHITECTURE.md mục 4 đã sửa theo.
 - `games_init()` được gọi trong `App::init()` (sau SDL), không phải trong `main.cpp`.
   `games_init` thất bại thì app vẫn chạy và hiện thông báo.
-- Không dùng `romfsInit()` ở task 1 (chưa có romfs). Task 5 thêm khi có font riêng.
+- `romfsInit()` / `romfsExit()` được gọi trong `App::init()` / `App::shutdown()` (cùng chỗ với `games_init()` và `plInitialize()`), không phải trong `main.cpp`. Nếu mở romfs lỗi, app tự dự phòng sang font hệ thống `pl`.
 
 ## Lưu ý cho task sau
 - **`games_refresh` gán lại cả vector `games_`: mọi `GameEntry*` cũ (wheel, folders_resolve) đều
@@ -140,7 +160,7 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
   đơn giản nên tự viết parser tối giản cũng được; nếu dùng libjson-c thì thêm vào Makefile.
 
 ## Việc cần làm
-- [ ] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
+- [x] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
 - [ ] Task 6: review cuối
 
 ## Rủi ro / chưa xác minh
@@ -155,14 +175,14 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Switch 2 | `nsGetApplicationControlData2` | Chưa làm | Sphaira dùng hàm này trên Switch 2 để lấy icon. Atmosphere hiện chỉ chạy Switch 1 nên bỏ qua |
 | Tên + icon | `nsGetApplicationControlData` (Source_Storage) | Header OK | Icon size = `actual_size - sizeof(NacpStruct)`, theo ví dụ `app_controldata` |
 | Ngôn ngữ tên | `nsGetApplicationDesiredLanguage`, dự phòng `nacpGetLanguageEntry` | Header OK | |
-| Font | `plInitialize(PlServiceType_User)` + `plGetSharedFontByType(Standard)` | **TODO(verify)** | Font hệ thống có thể thiếu dấu tiếng Việt (chữ "Làm mới", "Đang quét"). Task 5 thay bằng font romfs |
+| Font | `romfsInit()` + `TTF_OpenFont("romfs:/fonts/BeVietnamPro-*.ttf")` (dự phòng `plGetSharedFontByType`) | Header OK, đã đóng gói vào `.nro` | TODO(verify): kiểm tra hiển thị thực tế cầm tay 720p & docked 1080p; lưu ý Be Vietnam Pro không có glyph CJK |
 | Rung | `hidInitializeVibrationDevices` / `hidSendVibrationValues` | **TODO(verify)** | Cảm giác của biên độ/tần số trên Joy-Con và Pro; rung có bị kẹt nếu bấm HOME đúng lúc đang rung không |
 | Bàn phím ảo | `swkbdCreate` / `swkbdShow` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo được folder |
 | Mở game | `appletRequestLaunchApplication` | Header OK, giống Sphaira | **TODO(verify)**: (a) app có bị hệ thống đóng ngay sau khi gửi lệnh ở cả 2 chế độ không; (b) applet mode khi đang có game khác tạm dừng: lỗi, hỏi đóng game, hay mở luôn; (c) title takeover khi game trúng chính là game đang bị chiếm |
 | Kiểm tra game tạm dừng | `pmdmntInitialize` / `pmdmntGetApplicationProcessId` | Header OK, giống Sphaira | Dùng để tắt âm thanh ở applet mode |
 | Số ngẫu nhiên | `randomGet64` | Header OK, đã dùng | `switch/kernel/random.h` |
 | Âm thanh | SDL2 audio (`SDL_OpenAudioDevice`, `SDL_QueueAudio`) | **TODO(verify)** | Độ trễ tiếng tách so với hình, âm lượng trên loa máy/TV. Có cần `SDL_HINT_AUDIO_*` riêng cho Switch không |
-| Vẽ tam giác | `SDL_RenderGeometry` (SDL 2.0.18+) | TODO(verify) | Driver render Switch có hỗ trợ không; nếu không thì chỉ mất 2 tam giác ở vạch |
+| Vẽ bo góc & tam giác | Scanline `SDL_RenderFillRect` (bỏ `SDL_RenderGeometry`) | Đã giải quyết | Đổi sang vẽ bằng `SDL_RenderFillRect`, không còn phụ thuộc `SDL_RenderGeometry` trên driver Switch |
 
 ## Cách test task 1 trên máy (nxlink)
 1. Bật Switch vào hbmenu, bấm `Y` (chờ nxlink). Nên mở hbmenu bằng cách giữ `R` khi mở một game
