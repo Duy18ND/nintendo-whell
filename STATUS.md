@@ -1,6 +1,6 @@
 # STATUS
 
-Cập nhật lần cuối: task 1 (danh sách game). Chưa test trên máy thật.
+Cập nhật lần cuối: task 1 (danh sách game, đã review bởi Opus 5.5). Chưa test trên máy thật.
 Cách chia task và model: xem AGENT-PROMPTS.md.
 
 ## Cách build
@@ -25,9 +25,18 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
 - [x] Makefile theo mẫu switch của devkitPro: TARGET = wheel, link SDL2 + SDL2_image + SDL2_ttf qua pkg-config
 - [x] AGENT-PROMPTS.md chia lại thành task 0-6, kèm model + effort đề xuất
 ### Task 1 (danh sách game)
-- [x] `games.cpp`: liệt kê bằng `nsListApplicationRecord` (phân trang 64), lọc game đang cài,
-      lấy tên/tác giả/icon bằng `nsGetApplicationControlData` + `nsGetApplicationDesiredLanguage`
-      (dự phòng `nacpGetLanguageEntry`, rồi ngôn ngữ đầu tiên có tên), sắp xếp theo tên.
+- [x] `games.cpp`: liệt kê bằng `nsListApplicationRecord` (phân trang đến khi trả 0), lọc game đang cài,
+      lấy tên/tác giả/icon bằng `nsGetApplicationControlData` (thử `CacheOnly` trước, rồi `Storage`)
+      + `nsGetApplicationDesiredLanguage` (dự phòng `nacpGetLanguageEntry`, rồi ngôn ngữ đầu tiên có tên),
+      sắp xếp theo tên.
+- [x] Review bởi Opus 5.5 (đối chiếu Sphaira `ui/menus/game_menu.cpp`), sửa lỗi: bản đầu bắt buộc
+      `nsIsAnyApplicationEntityInstalled` = true nên **ẩn mọi game thẻ** (ns không tính nội dung trên thẻ
+      là installed). Nay game thẻ được xét riêng; danh sách game trên thẻ đọc bằng
+      `fsDeviceOperatorIsGameCardInserted` + CSDL ncm của thẻ (`ncmContentMetaDatabaseListApplication`),
+      giống Sphaira. `games_init` thêm `ncmInitialize` (lỗi thì chỉ mất game thẻ).
+- [x] Logic "đang cài" (`query_installed`): `on_card || (installed_ns && (không đọc được meta || base Application
+      nằm ngoài GameCard))`. Content meta lấy bằng `nsCountApplicationContentMeta` rồi
+      `nsListApplicationContentMetaStatus` một lần.
 - [x] Version = bản cao nhất của content meta loại Application/Patch (`nsListApplicationContentMetaStatus`).
 - [x] Giữ tên + texture cũ khi title_id + version không đổi; texture game đã xóa/đổi version được giải phóng.
 - [x] Cache trên SD: `sdmc:/switch/wheel/cache/<TID 16 hex>.bin` = header (magic `WHC1`, version,
@@ -75,8 +84,9 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 |---|---|---|---|
 | Khởi tạo ns | `nsInitialize` / `nsExit` | Header OK | TODO(verify): quyền truy cập ns từ .nro ở applet mode và title takeover |
 | Liệt kê bản ghi | `nsListApplicationRecord` | Header OK | Bản ghi gồm cả game archived, nên phải lọc |
-| Lọc game archived | `nsIsAnyApplicationEntityInstalled` + `nsListApplicationContentMetaStatus` | **TODO(verify)** | Coi là đã cài khi hàm đầu trả true VÀ có meta Application ngoài GameCard, hoặc title ID có trên thẻ đang cắm. Cần test: game archived, game chỉ còn bản update, game thẻ khi rút/cắm thẻ |
-| Game trên thẻ | `nsIsGameCardInserted` + `nsListApplicationIdOnGameCard` (5.0.0+) | **TODO(verify)** | Chưa rõ có cần `nsEnsureGameCardAccess` trước không |
+| Lọc game archived | `nsIsAnyApplicationEntityInstalled` + `nsCountApplicationContentMeta` + `nsListApplicationContentMetaStatus` | **TODO(verify)** | Phần archived giống Sphaira. Phần "chỉ còn update thì ẩn" là của mình, Sphaira không làm. Cần test: game archived, game chỉ còn update, game thẻ có update trên SD |
+| Game trên thẻ | `fsOpenDeviceOperator` + `fsDeviceOperatorIsGameCardInserted` + `ncmOpenContentMetaDatabase(GameCard)` + `ncmContentMetaDatabaseListApplication` | Giống Sphaira | TODO(verify): thẻ mới cắm lần đầu có bản ghi ns chưa (code đã gộp ID trên thẻ vào danh sách quét để phòng) |
+| Switch 2 | `nsGetApplicationControlData2` | Chưa làm | Sphaira dùng hàm này trên Switch 2 để lấy icon. Atmosphere hiện chỉ chạy Switch 1 nên bỏ qua |
 | Tên + icon | `nsGetApplicationControlData` (Source_Storage) | Header OK | Icon size = `actual_size - sizeof(NacpStruct)`, theo ví dụ `app_controldata` |
 | Ngôn ngữ tên | `nsGetApplicationDesiredLanguage`, dự phòng `nacpGetLanguageEntry` | Header OK | |
 | Font | `plInitialize(PlServiceType_User)` + `plGetSharedFontByType(Standard)` | **TODO(verify)** | Font hệ thống có thể thiếu dấu tiếng Việt (chữ "Làm mới", "Đang quét"). Task 5 thay bằng font romfs |

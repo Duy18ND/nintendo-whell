@@ -13,9 +13,13 @@
 
 // Quét game qua service ns. API đã đối chiếu với header libnx 4.12.0:
 //   nsListApplicationRecord, nsIsAnyApplicationEntityInstalled,
-//   nsListApplicationContentMetaStatus, nsGetApplicationControlData,
-//   nsGetApplicationDesiredLanguage, nacpGetLanguageEntry,
-//   nsIsGameCardInserted, nsListApplicationIdOnGameCard.
+//   nsCountApplicationContentMeta, nsListApplicationContentMetaStatus,
+//   nsGetApplicationControlData, nsGetApplicationDesiredLanguage, nacpGetLanguageEntry,
+//   fsOpenDeviceOperator, fsDeviceOperatorIsGameCardInserted,
+//   ncmOpenContentMetaDatabase, ncmContentMetaDatabaseListApplication.
+// Cách lọc game archived và đọc game trên thẻ đối chiếu với Sphaira (ui/menus/game_menu.cpp):
+//   - ns không coi nội dung trên thẻ game là "installed", nên game thẻ phải xét riêng.
+//   - archived = !nsIsAnyApplicationEntityInstalled && không phải game thẻ.
 //
 // Cache icon trên SD: mỗi game một file sdmc:/switch/wheel/cache/<TID>.bin
 //   [CacheHeader][name][author][icon JPEG]
@@ -40,6 +44,7 @@ struct CacheHeader {
 
 NsApplicationControlData* g_control = nullptr;  // ~144 KB, cấp một lần trong games_init
 bool g_ns_ready = false;
+bool g_ncm_ready = false;  // chỉ dùng để đọc danh sách game trên thẻ; thiếu thì coi như không có thẻ
 
 std::string cache_path(u64 tid) {
     char buf[64];
@@ -120,9 +125,15 @@ std::string bounded(const char* s, size_t max) {
 // Lấy tên, tác giả, icon từ ns rồi ghi cache. Nếu ghi cache thất bại thì giữ JPEG trong RAM.
 bool fetch_control(GameEntry& e) {
     if (!g_control) return false;
+    // CacheOnly nhanh (cache của hệ thống), không có mới đọc từ Storage. Giống Sphaira.
     u64 actual = 0;
-    Result rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, e.title_id, g_control,
+    Result rc = nsGetApplicationControlData(NsApplicationControlSource_CacheOnly, e.title_id, g_control,
                                             sizeof(NsApplicationControlData), &actual);
+    if (R_FAILED(rc) || actual < sizeof(NacpStruct)) {
+        actual = 0;
+        rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, e.title_id, g_control,
+                                         sizeof(NsApplicationControlData), &actual);
+    }
     if (R_FAILED(rc) || actual < sizeof(NacpStruct)) {
         std::printf("[games] control data %016" PRIX64 " loi 0x%x\n", e.title_id, rc);
         return false;
@@ -159,52 +170,69 @@ bool fetch_control(GameEntry& e) {
     return true;
 }
 
-// Game trên thẻ đang cắm (nếu có). Gọi một lần mỗi lần quét.
+// Game trên thẻ đang cắm (rỗng nếu không có thẻ). Gọi một lần mỗi lần quét: thẻ có thể đã đổi.
+// Cách làm giống Sphaira GetGameCardAppIds(): hỏi fs xem có thẻ không (CSDL ncm của thẻ
+// vẫn mở được một lúc sau khi rút thẻ), rồi liệt kê application trong CSDL ncm của thẻ.
 std::vector<u64> gamecard_ids() {
     std::vector<u64> ids;
+    if (!g_ncm_ready) return ids;
+
+    FsDeviceOperator op;
+    if (R_FAILED(fsOpenDeviceOperator(&op))) return ids;
     bool inserted = false;
-    if (R_FAILED(nsIsGameCardInserted(&inserted)) || !inserted) return ids;
-    ids.resize(16);
-    s32 total = 0;
-    // TODO(verify): có cần nsEnsureGameCardAccess() trước không. hbmenu/Sphaira chưa đối chiếu.
-    if (R_FAILED(nsListApplicationIdOnGameCard(ids.data(), static_cast<s32>(ids.size()), &total)) || total < 0) {
-        ids.clear();
-        return ids;
+    Result rc = fsDeviceOperatorIsGameCardInserted(&op, &inserted);
+    fsDeviceOperatorClose(&op);
+    if (R_FAILED(rc) || !inserted) return ids;
+
+    NcmContentMetaDatabase db;
+    if (R_FAILED(ncmOpenContentMetaDatabase(&db, NcmStorageId_GameCard))) return ids;
+    NcmApplicationContentMetaKey keys[16];
+    s32 total = 0, written = 0;
+    if (R_SUCCEEDED(ncmContentMetaDatabaseListApplication(&db, &total, &written, keys, 16,
+                                                          NcmContentMetaType_Unknown))) {
+        for (s32 i = 0; i < written && i < 16; ++i) ids.push_back(keys[i].application_id);
     }
-    ids.resize(std::min<size_t>(static_cast<size_t>(total), ids.size()));
+    ncmContentMetaDatabaseClose(&db);
     return ids;
 }
 
-// true nếu game đang cài thật sự (loại game archived). version = bản cao nhất của base/patch.
-// TODO(verify): hành vi trên máy thật với game archived, game chỉ còn bản update,
-// game thẻ khi rút thẻ. Logic hiện tại:
-//   1. nsIsAnyApplicationEntityInstalled phải true.
-//   2. Có content meta loại Application nằm ngoài GameCard (NAND/SD),
-//      hoặc title ID có trên thẻ game đang cắm.
+// true nếu game chơi được ngay: đã cài trên NAND/SD, hoặc nằm trên thẻ đang cắm.
+// Loại: game archived, game thẻ khi không cắm thẻ, game chỉ còn bản update.
+// version = bản cao nhất của Application/Patch (dùng để làm mới cache).
+// TODO(verify) trên máy thật: game archived, game chỉ còn update, game thẻ khi rút/cắm thẻ,
+// game thẻ có update cài trên SD.
 bool query_installed(u64 tid, const std::vector<u64>& card_ids, u32& version) {
-    bool any = false;
-    if (R_FAILED(nsIsAnyApplicationEntityInstalled(tid, &any)) || !any) return false;
+    const bool on_card = std::find(card_ids.begin(), card_ids.end(), tid) != card_ids.end();
 
-    bool base_installed = false;
+    // ns không tính nội dung trên thẻ là "installed". Lỗi thì coi như có, để bước sau quyết định (như Sphaira).
+    bool any = false;
+    if (R_FAILED(nsIsAnyApplicationEntityInstalled(tid, &any))) any = true;
+    if (!any && !on_card) return false;  // archived, hoặc game thẻ không cắm thẻ
+
+    // Danh sách content meta: cần để biết base còn trên NAND/SD và để lấy version.
+    bool meta_ok = false;
+    bool base_on_storage = false;
     u32 ver = 0;
-    NsApplicationContentMetaStatus page[16];
-    s32 index = 0;
-    for (;;) {
+    s32 total = 0;
+    if (R_SUCCEEDED(nsCountApplicationContentMeta(tid, &total)) && total > 0) {
+        std::vector<NsApplicationContentMetaStatus> metas(static_cast<size_t>(total));
         s32 count = 0;
-        if (R_FAILED(nsListApplicationContentMetaStatus(tid, index, page, 16, &count)) || count <= 0) break;
-        for (s32 i = 0; i < count; ++i) {
-            const auto& m = page[i];
-            if (m.meta_type == NcmContentMetaType_Application && m.storageID != NcmStorageId_GameCard)
-                base_installed = true;
-            if (m.meta_type == NcmContentMetaType_Application || m.meta_type == NcmContentMetaType_Patch)
-                ver = std::max(ver, m.version);
+        if (R_SUCCEEDED(nsListApplicationContentMetaStatus(tid, 0, metas.data(), total, &count))) {
+            meta_ok = true;
+            for (s32 i = 0; i < count && i < total; ++i) {
+                const auto& m = metas[static_cast<size_t>(i)];
+                if (m.meta_type == NcmContentMetaType_Application && m.storageID != NcmStorageId_GameCard)
+                    base_on_storage = true;
+                if (m.meta_type == NcmContentMetaType_Application || m.meta_type == NcmContentMetaType_Patch)
+                    ver = std::max(ver, m.version);
+            }
         }
-        if (count < 16) break;
-        index += count;
     }
 
-    bool on_card = std::find(card_ids.begin(), card_ids.end(), tid) != card_ids.end();
-    if (!base_installed && !on_card) return false;
+    // any = true nhưng base không còn (chỉ còn update/DLC) thì không chơi được.
+    // Không đọc được meta: tin kết quả của ns, tránh ẩn nhầm cả danh sách.
+    const bool installed = on_card || (any && (!meta_ok || base_on_storage));
+    if (!installed) return false;
     version = ver;
     return true;
 }
@@ -227,11 +255,19 @@ bool games_init() {
         return false;
     }
     g_ns_ready = true;
+    // ncm chỉ để đọc game trên thẻ. Lỗi thì vẫn chạy, chỉ không hiện game thẻ.
+    rc = ncmInitialize();
+    g_ncm_ready = R_SUCCEEDED(rc);
+    if (!g_ncm_ready) std::printf("[games] ncmInitialize loi 0x%x\n", rc);
     ensure_cache_dir();
     return true;
 }
 
 void games_exit() {
+    if (g_ncm_ready) {
+        ncmExit();
+        g_ncm_ready = false;
+    }
     if (g_ns_ready) {
         nsExit();
         g_ns_ready = false;
@@ -244,6 +280,7 @@ bool games_refresh(std::vector<GameEntry>& games) {
     if (!g_ns_ready) return false;
 
     // 1. Danh sách bản ghi (gồm cả game archived, sẽ lọc ở bước 2).
+    // Phân trang đến khi trả 0 (giống Sphaira ForEachApplicationRecord).
     std::vector<u64> ids;
     NsApplicationRecord page[64];
     s32 offset = 0;
@@ -255,17 +292,19 @@ bool games_refresh(std::vector<GameEntry>& games) {
             return false;  // giữ nguyên danh sách cũ
         }
         if (count <= 0) break;
-        for (s32 i = 0; i < count; ++i) ids.push_back(page[i].application_id);
-        if (count < 64) break;
+        for (s32 i = 0; i < count && i < 64; ++i) ids.push_back(page[i].application_id);
         offset += count;
     }
+    // Thẻ mới cắm có thể chưa có bản ghi: gộp thêm game trên thẻ.
+    // TODO(verify): hệ thống có tự tạo bản ghi khi cắm thẻ lần đầu không.
+    const std::vector<u64> card_ids = gamecard_ids();
+    ids.insert(ids.end(), card_ids.begin(), card_ids.end());
     std::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
 
     std::unordered_map<u64, size_t> old_index;
     for (size_t i = 0; i < games.size(); ++i) old_index[games[i].title_id] = i;
 
-    const std::vector<u64> card_ids = gamecard_ids();
     std::vector<GameEntry> fresh;
     fresh.reserve(ids.size());
 
