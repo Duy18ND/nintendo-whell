@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "launcher.h"
+#include "rumble.h"
 #include "sound.h"
 
 #include <SDL2/SDL_image.h>
@@ -59,6 +60,7 @@ bool file_exists(const char* path) {
 bool App::init() {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad_);
+    if (!rumble_init()) std::printf("[ui] khong co rung, van chay tiep\n");
 
     if (SDL_Init(SDL_INIT_VIDEO) < 0) {
         std::printf("[ui] SDL_Init loi: %s\n", SDL_GetError());
@@ -142,6 +144,7 @@ void App::shutdown() {
         SDL_DestroyWindow(window_);
         window_ = nullptr;
     }
+    rumble_exit();
     sound_exit();
     TTF_Quit();
     IMG_Quit();
@@ -250,6 +253,7 @@ bool App::ask_folder_name(std::string& out) {
 
 void App::handle_input() {
     padUpdate(&pad_);
+    rumble_update(&pad_);
     const u64 down = padGetButtonsDown(&pad_);
 
     if (down & HidNpadButton_Plus) {

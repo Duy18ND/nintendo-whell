@@ -1,4 +1,5 @@
 #include "wheel.h"
+#include "rumble.h"
 #include "sound.h"
 
 #include <algorithm>
@@ -130,13 +131,16 @@ void CaseWheel::update(double dt) {
     if (card != last_card_) {
         last_card_ = card;
         const double u = 1.0 - t;
-        sound_tick(u * u * u);  // tốc độ chuẩn hoá: đạo hàm ease_out_quart / 4
+        const double speed = u * u * u;  // tốc độ chuẩn hoá: đạo hàm ease_out_quart / 4
+        sound_tick(speed);
+        rumble_tick(speed);
     }
 
     if (t >= 1.0) {
         offset_ = end_offset_;
         state_ = State::Finished;
         sound_win();
+        rumble_win();
     }
 }
 

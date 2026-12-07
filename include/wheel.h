@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
-// Dải thẻ ngang kiểu "case opening". Có tiếng "tách" tự tổng hợp (sound.h) khi thẻ qua vạch.
+// Dải thẻ ngang kiểu "case opening". Mỗi thẻ qua vạch: tiếng "tách" (sound.h) + nhịp rung (rumble.h).
 class CaseWheel {
 public:
     // Gọi lại sau mỗi lần games_refresh (con trỏ cũ hỏng). Không gọi khi đang quay.

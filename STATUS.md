@@ -88,6 +88,14 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
       Sau mỗi lần quét: dựng lại danh sách folder và `set_items` lại cho dải.
 - [x] Bỏ lưới tạm của task 1. `draw_text` có cache texture (quá 300 thì xóa hết).
 
+### Rung theo nhịp (người dùng yêu cầu)
+- [x] `rumble.h/.cpp` mới: mỗi thẻ qua vạch rung một nhịp 28 ms (cùng lúc tiếng tách), tối đa ~22 nhịp/giây;
+      dừng ở game trúng rung 160 ms mạnh hơn. Chạy nhanh rung nhẹ, chậm lại rung rõ hơn.
+- [x] Theo ví dụ chính thức `examples/switch/hid/vibration`: `hidInitializeVibrationDevices` cho cầm tay,
+      Joy-Con đôi (No1), Pro Controller (No1); `hidSendVibrationValues` để rung, gửi amp = 0 để dừng.
+      Tay cầm đang dùng chọn mỗi khung hình bằng `padIsHandheld` / `padGetStyleSet`.
+      Joy-Con cầm đơn (1 handle) chưa hỗ trợ. Lỗi khởi tạo thì app vẫn chạy, chỉ không rung.
+
 ## Lệch giữa tài liệu và code (đã biết)
 - **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
   Lý do: hằng số nút có trong header libnx (`HidNpadButton_*`), còn số nút SDL trên Switch chỉ có
@@ -125,6 +133,7 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Tên + icon | `nsGetApplicationControlData` (Source_Storage) | Header OK | Icon size = `actual_size - sizeof(NacpStruct)`, theo ví dụ `app_controldata` |
 | Ngôn ngữ tên | `nsGetApplicationDesiredLanguage`, dự phòng `nacpGetLanguageEntry` | Header OK | |
 | Font | `plInitialize(PlServiceType_User)` + `plGetSharedFontByType(Standard)` | **TODO(verify)** | Font hệ thống có thể thiếu dấu tiếng Việt (chữ "Làm mới", "Đang quét"). Task 5 thay bằng font romfs |
+| Rung | `hidInitializeVibrationDevices` / `hidSendVibrationValues` | **TODO(verify)** | Cảm giác của biên độ/tần số trên Joy-Con và Pro; rung có bị kẹt nếu bấm HOME đúng lúc đang rung không |
 | Bàn phím ảo | `swkbdCreate` / `swkbdShow` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo được folder |
 | Mở game | Chưa biết hàm | **Thấp** | Task 4: đọc Sphaira và nx-hbmenu |
 | Số ngẫu nhiên | `randomGet64` | Header OK, đã dùng | `switch/kernel/random.h` |

@@ -26,6 +26,7 @@ Nút `X` ở mọi màn hình: làm mới danh sách game. `+` thoát app.
 | `wheel.h/.cpp` | Máy trạng thái và vẽ dải thẻ case-opening |
 | `launcher.h/.cpp` | Mở game theo title ID |
 | `sound.h/.cpp` | Tổng hợp và phát tiếng tách / tiếng trúng (SDL audio queue) |
+| `rumble.h/.cpp` | Rung HD Rumble theo nhịp thẻ qua vạch và khi trúng |
 | `ui.h/.cpp` | Điều phối màn hình, nhập liệu Joy-Con, vẽ chung (font, nút gợi ý) |
 | `main.cpp` | Khởi tạo/giải phóng libnx + SDL2, vòng lặp chính |
 
