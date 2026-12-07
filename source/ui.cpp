@@ -7,9 +7,14 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
+#include <sys/stat.h>
 
-// Task 1: khởi tạo SDL + font hệ thống, màn hình lưới tạm để kiểm tra dữ liệu game.
-// Màn hình FolderSelect / Wheel / Result / Assign làm ở task 2-3, làm đẹp ở task 5.
+// Điều phối màn hình (mức chức năng). Làm đẹp theo DESIGN-UI.md ở task 5.
+//   FolderSelect --A--> Wheel --(dừng)--> Result --A--> mở game
+//        | Y              | B                | B -> Wheel
+//        v                v
+//      Assign        FolderSelect
+// X: quét lại game (trừ lúc đang quay). +: thoát.
 
 namespace {
 
@@ -17,21 +22,39 @@ constexpr int kScreenW = 1280;
 constexpr int kScreenH = 720;
 constexpr int kIconSize = 128;
 constexpr int kFontSize = 22;
+constexpr int kHeaderH = 64;
+constexpr int kFooterH = 50;
+constexpr size_t kTextCacheMax = 300;
 
-// Lưới tạm
-constexpr int kGridCols = 6;
-constexpr int kCellW = 200;
-constexpr int kCellH = 195;
-constexpr int kGridTop = 70;
-constexpr int kGridRows = 3;
-constexpr int kGridLeft = (kScreenW - kGridCols * kCellW) / 2;
-constexpr int kMaxTextureLoadsPerFrame = 4;  // tránh giật khi cuộn nhanh
-
+constexpr SDL_Color kBg{12, 16, 24, 255};
 constexpr SDL_Color kWhite{235, 238, 245, 255};
 constexpr SDL_Color kDim{140, 148, 165, 255};
 constexpr SDL_Color kAccent{0, 200, 230, 255};
+constexpr SDL_Color kError{255, 120, 110, 255};
+
+// Hàng đầu tiên hiển thị để mục đang chọn luôn nằm trong khung (cuộn giữa).
+int first_visible(int sel, int count, int rows) {
+    if (count <= rows) return 0;
+    return std::clamp(sel - rows / 2, 0, count - rows);
+}
+
+std::string trim(const std::string& s) {
+    const char* ws = " \t\r\n";
+    const size_t a = s.find_first_not_of(ws);
+    if (a == std::string::npos) return {};
+    const size_t b = s.find_last_not_of(ws);
+    return s.substr(a, b - a + 1);
+}
+
+bool file_exists(const char* path) {
+    struct stat st;
+    return stat(path, &st) == 0;
+}
 
 }  // namespace
+
+// ---------------------------------------------------------------------------
+// Khởi tạo / vòng lặp / giải phóng
 
 bool App::init() {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -72,6 +95,10 @@ bool App::init() {
         return false;
     }
 
+    if (!folders_load(store_) && file_exists("sdmc:/switch/wheel/folders.json")) {
+        status_ = "folders.json bị hỏng: dùng danh sách trống (bản cũ lưu thành .bak khi ghi)";
+    }
+
     games_ready_ = games_init();
     if (!games_ready_) status_ = "Không khởi tạo được dịch vụ ns";
     refresh_games();
@@ -97,7 +124,7 @@ void App::run() {
 
 void App::shutdown() {
     wheel_.set_items({});  // giải phóng texture tên của dải trước khi hủy renderer
-    clear_name_cache();
+    clear_text_cache();
     games_free_textures(games_);
     if (font_) {
         TTF_CloseFont(font_);
@@ -125,19 +152,23 @@ void App::shutdown() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Dữ liệu
+
 void App::refresh_games() {
-    if (!games_ready_) return;
+    if (!games_ready_) {
+        rebuild_folder_list();
+        return;
+    }
 
     // Quét lần đầu có thể lâu (đọc control data từng game): vẽ thông báo trước.
     if (renderer_ && font_) {
-        SDL_SetRenderDrawColor(renderer_, 12, 16, 24, 255);
+        SDL_SetRenderDrawColor(renderer_, kBg.r, kBg.g, kBg.b, 255);
         SDL_RenderClear(renderer_);
         draw_text("Đang quét danh sách game...", 40, kScreenH / 2 - kFontSize, kWhite);
         SDL_RenderPresent(renderer_);
     }
 
-    // Quét lại làm vector game đổi chỗ: mọi GameEntry* cũ (wheel, folder) phải lấy lại sau bước này.
-    clear_name_cache();
     if (games_refresh(games_)) {
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%zu game", games_.size());
@@ -145,25 +176,77 @@ void App::refresh_games() {
     } else {
         status_ = "Lỗi khi quét danh sách game";
     }
-    if (games_.empty()) grid_sel_ = 0;
-    else grid_sel_ = std::min(grid_sel_, static_cast<int>(games_.size()) - 1);
-    reload_wheel_items();  // con trỏ GameEntry* cũ đã hỏng sau khi quét
+    // games_refresh gán lại vector: mọi GameEntry* cũ đã hỏng, phải lấy lại.
+    rebuild_folder_list();
+    reload_wheel_items();
+    const int n = static_cast<int>(games_.size());
+    assign_game_sel_ = n == 0 ? 0 : std::min(assign_game_sel_, n - 1);
+}
+
+void App::rebuild_folder_list() {
+    const std::string keep = folder_sel_ < static_cast<int>(folder_names_.size()) ? folder_names_[folder_sel_] : "";
+    folder_names_ = folders_names(store_, games_);
+    folder_counts_.clear();
+    for (const auto& name : folder_names_) folder_counts_.push_back(folders_resolve(store_, name, games_).size());
+
+    folder_sel_ = 0;
+    for (size_t i = 0; i < folder_names_.size(); ++i) {
+        if (folder_names_[i] == keep) folder_sel_ = static_cast<int>(i);
+    }
+
+    folder_of_.clear();
+    for (const auto& kv : store_.folders) {
+        for (u64 id : kv.second) folder_of_[id] = kv.first;
+    }
 }
 
 void App::reload_wheel_items() {
-    // TODO(task 3): chỉ lấy game của folder đang chọn qua folders_resolve.
-    std::vector<GameEntry*> items;
-    items.reserve(games_.size());
-    for (auto& g : games_) items.push_back(&g);
-    wheel_.set_items(std::move(items));
+    if (spin_active_) return;  // không bao giờ đổi dải khi đang quay
+    wheel_.set_items(current_folder_.empty() ? std::vector<GameEntry*>{}
+                                             : folders_resolve(store_, current_folder_, games_));
 }
 
-void App::enter_wheel() {
-    refresh_games();  // ARCHITECTURE: quét lại mỗi lần vào màn quay
+void App::save_store() {
+    if (!folders_save(store_)) status_ = "Không ghi được folders.json";
+}
+
+void App::enter_wheel(const std::string& folder) {
+    current_folder_ = folder;
     result_error_.clear();
     spin_active_ = false;
+    refresh_games();  // ARCHITECTURE: quét lại mỗi lần vào màn quay (gọi reload_wheel_items)
     screen_ = Screen::Wheel;
 }
+
+void App::enter_assign() {
+    assign_focus_folders_ = false;
+    assign_folder_sel_ = 0;
+    pending_delete_.clear();
+    screen_ = Screen::Assign;
+}
+
+bool App::ask_folder_name(std::string& out) {
+    // TODO(verify): swkbd là library applet; khi app chạy ở applet mode (album) có thể không mở được.
+    SwkbdConfig kbd;
+    Result rc = swkbdCreate(&kbd, 0);
+    if (R_FAILED(rc)) {
+        std::printf("[ui] swkbdCreate loi 0x%x\n", rc);
+        return false;
+    }
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetGuideText(&kbd, "Tên folder mới");
+    swkbdConfigSetOkButtonText(&kbd, "Tạo");
+    swkbdConfigSetStringLenMax(&kbd, 32);
+    char buf[256] = {0};
+    rc = swkbdShow(&kbd, buf, sizeof(buf));
+    swkbdClose(&kbd);
+    if (R_FAILED(rc)) return false;  // người dùng hủy cũng trả lỗi
+    out = trim(buf);
+    return !out.empty();
+}
+
+// ---------------------------------------------------------------------------
+// Input
 
 void App::handle_input() {
     padUpdate(&pad_);
@@ -173,54 +256,140 @@ void App::handle_input() {
         running_ = false;
         return;
     }
+    if (spin_active_) return;  // đang quay: khóa mọi nút (trừ +)
 
-    switch (screen_) {
-    case Screen::Wheel:
-        if (spin_active_) return;  // đang quay: bỏ qua mọi nút (trừ +)
-        if (down & HidNpadButton_A) {
-            spin_active_ = wheel_.spin();
-        } else if (down & HidNpadButton_B) {
-            screen_ = Screen::FolderSelect;
-        } else if (down & HidNpadButton_X) {
-            refresh_games();
-        }
-        return;
-
-    case Screen::Result:
-        if (down & HidNpadButton_A) {
-            if (GameEntry* g = wheel_.winner()) {
-                const LaunchResult lr = launcher_launch(g->title_id);
-                if (lr == LaunchResult::Ok) running_ = false;  // TODO(task 4): xác nhận hành vi sau khi launch
-                else result_error_ = launcher_error_text(lr);
-            }
-        } else if (down & HidNpadButton_B) {
-            result_error_.clear();
-            screen_ = Screen::Wheel;
-        }
-        return;
-
-    case Screen::FolderSelect:
-    case Screen::Assign:
-        break;
-    }
-
-    // Lưới tạm (FolderSelect tạm thời)
-    if (down & HidNpadButton_X) {
+    if ((down & HidNpadButton_X) && screen_ != Screen::Result) {
         refresh_games();
         return;
     }
+
+    switch (screen_) {
+    case Screen::FolderSelect: input_folder_select(down); break;
+    case Screen::Wheel: input_wheel(down); break;
+    case Screen::Result: input_result(down); break;
+    case Screen::Assign: input_assign(down); break;
+    }
+}
+
+void App::input_folder_select(u64 down) {
+    const int n = static_cast<int>(folder_names_.size());
+    if (down & HidNpadButton_AnyDown) {
+        folder_sel_ = std::min(folder_sel_ + 1, std::max(n - 1, 0));
+        pending_delete_.clear();
+    }
+    if (down & HidNpadButton_AnyUp) {
+        folder_sel_ = std::max(folder_sel_ - 1, 0);
+        pending_delete_.clear();
+    }
+    if (down & HidNpadButton_Y) {
+        enter_assign();
+        return;
+    }
+    if (n == 0) return;
+    const std::string& name = folder_names_[folder_sel_];
+
     if (down & HidNpadButton_A) {
-        enter_wheel();
+        pending_delete_.clear();
+        enter_wheel(name);
+    } else if ((down & HidNpadButton_Minus) && name != kUnassigned) {
+        if (pending_delete_ == name) {
+            store_.folders.erase(name);  // game trong đó về "Chưa phân loại"
+            save_store();
+            pending_delete_.clear();
+            status_ = "Đã xóa folder " + name;
+            rebuild_folder_list();
+        } else {
+            pending_delete_ = name;
+        }
+    }
+}
+
+void App::input_wheel(u64 down) {
+    if (down & HidNpadButton_A) {
+        spin_active_ = wheel_.spin();
+    } else if (down & HidNpadButton_B) {
+        rebuild_folder_list();
+        screen_ = Screen::FolderSelect;
+    }
+}
+
+void App::input_result(u64 down) {
+    if (down & HidNpadButton_A) {
+        if (GameEntry* g = wheel_.winner()) {
+            const LaunchResult lr = launcher_launch(g->title_id);
+            if (lr == LaunchResult::Ok) running_ = false;  // TODO(task 4): xác nhận hành vi sau khi launch
+            else result_error_ = launcher_error_text(lr);
+        }
+    } else if (down & HidNpadButton_B) {
+        result_error_.clear();
+        screen_ = Screen::Wheel;
+    }
+}
+
+void App::input_assign(u64 down) {
+    const int games_n = static_cast<int>(games_.size());
+    const int folders_n = static_cast<int>(store_.folders.size());
+    const int options_n = folders_n + 2;  // folder thật + "Chưa phân loại" + "Tạo folder mới"
+
+    if (down & HidNpadButton_B) {
+        rebuild_folder_list();
+        screen_ = Screen::FolderSelect;
+        return;
+    }
+    if (down & HidNpadButton_AnyRight) assign_focus_folders_ = true;
+    if (down & HidNpadButton_AnyLeft) assign_focus_folders_ = false;
+
+    int& sel = assign_focus_folders_ ? assign_folder_sel_ : assign_game_sel_;
+    const int count = assign_focus_folders_ ? options_n : games_n;
+    if (down & HidNpadButton_AnyDown) sel = std::min(sel + 1, std::max(count - 1, 0));
+    if (down & HidNpadButton_AnyUp) sel = std::max(sel - 1, 0);
+    if (down & HidNpadButton_R) sel = std::min(sel + 8, std::max(count - 1, 0));  // trang
+    if (down & HidNpadButton_L) sel = std::max(sel - 8, 0);
+
+    if (!(down & HidNpadButton_A)) return;
+    if (!assign_focus_folders_) {
+        assign_focus_folders_ = true;  // chọn game xong thì sang cột folder
         return;
     }
 
-    const int n = static_cast<int>(games_.size());
-    if (n == 0) return;
-    if (down & HidNpadButton_AnyRight) grid_sel_ = std::min(grid_sel_ + 1, n - 1);
-    if (down & HidNpadButton_AnyLeft) grid_sel_ = std::max(grid_sel_ - 1, 0);
-    if (down & HidNpadButton_AnyDown) grid_sel_ = std::min(grid_sel_ + kGridCols, n - 1);
-    if (down & HidNpadButton_AnyUp) grid_sel_ = std::max(grid_sel_ - kGridCols, 0);
+    if (assign_folder_sel_ == folders_n + 1) {  // Tạo folder mới
+        std::string name;
+        if (!ask_folder_name(name)) return;
+        if (name == kUnassigned) {
+            status_ = "Tên này dành cho folder ảo, chọn tên khác";
+            return;
+        }
+        store_.folders[name];  // tạo folder rỗng nếu chưa có
+        save_store();
+        rebuild_folder_list();
+        int i = 0;
+        for (const auto& kv : store_.folders) {
+            if (kv.first == name) assign_folder_sel_ = i;
+            ++i;
+        }
+        status_ = "Đã tạo folder " + name;
+        return;
+    }
+
+    if (games_n == 0) return;
+    GameEntry& g = games_[assign_game_sel_];
+    std::string target = kUnassigned;
+    if (assign_folder_sel_ < folders_n) {
+        auto it = store_.folders.begin();
+        std::advance(it, assign_folder_sel_);
+        target = it->first;
+    }
+    folders_assign(store_, g.title_id, target);
+    save_store();
+    rebuild_folder_list();
+    status_ = "Đã chuyển " + g.name + " vào " + target;
+    // Gán xong quay lại cột game, xuống game tiếp theo cho nhanh khi gán nhiều game.
+    assign_focus_folders_ = false;
+    assign_game_sel_ = std::min(assign_game_sel_ + 1, games_n - 1);
 }
+
+// ---------------------------------------------------------------------------
+// Update / render
 
 void App::update(double dt) {
     if (screen_ == Screen::Wheel || screen_ == Screen::Result) {
@@ -230,32 +399,62 @@ void App::update(double dt) {
             result_error_.clear();
             screen_ = Screen::Result;
         }
-        return;
     }
-    const int row = grid_sel_ / kGridCols;
-    if (row < grid_scroll_row_) grid_scroll_row_ = row;
-    if (row >= grid_scroll_row_ + kGridRows) grid_scroll_row_ = row - kGridRows + 1;
 }
 
 void App::render() {
-    SDL_SetRenderDrawColor(renderer_, 12, 16, 24, 255);
+    SDL_SetRenderDrawColor(renderer_, kBg.r, kBg.g, kBg.b, 255);
     SDL_RenderClear(renderer_);
     switch (screen_) {
-    case Screen::Wheel:
-        draw_text("Vòng quay", 40, 20, kWhite);
-        if (!status_.empty()) draw_text(status_, 900, 20, kDim);
-        wheel_.render(renderer_, font_);
-        draw_footer(spin_active_ ? "Đang quay..." : "A Quay    B Quay lại    X Làm mới    + Thoát");
-        break;
-    case Screen::Result:
-        render_result();
-        break;
-    case Screen::FolderSelect:
-    case Screen::Assign:
-        render_debug_grid();
-        break;
+    case Screen::FolderSelect: render_folder_select(); break;
+    case Screen::Wheel: render_wheel(); break;
+    case Screen::Result: render_result(); break;
+    case Screen::Assign: render_assign(); break;
     }
     SDL_RenderPresent(renderer_);
+    if (text_cache_.size() > kTextCacheMax) clear_text_cache();
+}
+
+void App::render_folder_select() {
+    draw_header("Chọn folder");
+
+    if (folder_names_.empty()) {
+        draw_text(games_.empty() ? "Không tìm thấy game nào" : "Chưa có folder nào. Bấm Y để tạo và gán game.",
+                  80, kScreenH / 2 - kFontSize, kDim);
+    }
+
+    constexpr int kRowH = 56;
+    constexpr int kTop = kHeaderH + 20;
+    const int rows = (kScreenH - kFooterH - kTop - 10) / kRowH;
+    const int n = static_cast<int>(folder_names_.size());
+    const int first = first_visible(folder_sel_, n, rows);
+    for (int i = first; i < std::min(n, first + rows); ++i) {
+        const int y = kTop + (i - first) * kRowH;
+        const bool sel = i == folder_sel_;
+        SDL_Rect row{300, y, 680, kRowH - 8};
+        SDL_SetRenderDrawColor(renderer_, sel ? 34 : 22, sel ? 44 : 28, sel ? 62 : 40, 255);
+        SDL_RenderFillRect(renderer_, &row);
+        if (sel) {
+            SDL_SetRenderDrawColor(renderer_, kAccent.r, kAccent.g, kAccent.b, 255);
+            SDL_RenderDrawRect(renderer_, &row);
+        }
+        draw_text(folder_names_[i], row.x + 20, y + 10, sel ? kWhite : kDim, 480);
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%zu game", folder_counts_[i]);
+        draw_text(buf, row.x + row.w - 130, y + 10, kDim);
+    }
+
+    if (!pending_delete_.empty()) {
+        draw_text("Bấm - lần nữa để xóa \"" + pending_delete_ + "\" (game sẽ về Chưa phân loại)", 40,
+                  kScreenH - kFooterH - 34, kError);
+    }
+    draw_footer("A Chọn    Y Gán game    - Xóa folder    X Làm mới    + Thoát");
+}
+
+void App::render_wheel() {
+    draw_header(current_folder_);
+    wheel_.render(renderer_, font_);
+    draw_footer(spin_active_ ? "Đang quay..." : "A Quay    B Quay lại    X Làm mới    + Thoát");
 }
 
 void App::render_result() {
@@ -302,104 +501,121 @@ void App::render_result() {
             }
         }
     }
-    if (!result_error_.empty()) draw_text(result_error_, 40, card.y + ch + 90, SDL_Color{255, 120, 110, 255});
+    if (!result_error_.empty()) draw_text(result_error_, 40, card.y + ch + 90, kError);
 
     draw_footer("A Mở game    B Quay lại    + Thoát");
 }
 
-void App::render_debug_grid() {
-    draw_text("Game Wheel (lưới kiểm tra dữ liệu)", 40, 20, kWhite);
-    if (!status_.empty()) draw_text(status_, 900, 20, kDim);
+void App::render_assign() {
+    draw_header("Gán game vào folder");
 
-    if (games_.empty()) {
-        draw_text("Không tìm thấy game nào", 40, kScreenH / 2 - kFontSize, kDim);
-    }
+    constexpr int kTop = kHeaderH + 16;
+    constexpr int kRowH = 60;
+    const int rows = (kScreenH - kFooterH - kTop - 10) / kRowH;
 
+    // Cột trái: game (icon nhỏ + tên + folder hiện tại)
+    const int gn = static_cast<int>(games_.size());
+    if (gn == 0) draw_text("Không tìm thấy game nào", 40, kTop + 10, kDim);
+    const int gfirst = first_visible(assign_game_sel_, gn, rows);
     int loads = 0;
-    const int first = grid_scroll_row_ * kGridCols;
-    const int last = std::min(static_cast<int>(games_.size()), first + kGridRows * kGridCols);
-    for (int i = first; i < last; ++i) {
+    for (int i = gfirst; i < std::min(gn, gfirst + rows); ++i) {
         GameEntry& g = games_[i];
-        const int col = (i - first) % kGridCols;
-        const int row = (i - first) / kGridCols;
-        const int cx = kGridLeft + col * kCellW;
-        const int cy = kGridTop + row * kCellH;
-
-        if (i == grid_sel_) {
-            SDL_SetRenderDrawColor(renderer_, kAccent.r, kAccent.g, kAccent.b, 255);
-            SDL_Rect sel{cx + 4, cy, kCellW - 8, kCellH - 6};
-            SDL_RenderDrawRect(renderer_, &sel);
+        const int y = kTop + (i - gfirst) * kRowH;
+        const bool sel = i == assign_game_sel_;
+        SDL_Rect row{30, y, 720, kRowH - 6};
+        SDL_SetRenderDrawColor(renderer_, sel ? 34 : 18, sel ? 44 : 23, sel ? 62 : 34, 255);
+        SDL_RenderFillRect(renderer_, &row);
+        if (sel) {
+            const SDL_Color c = assign_focus_folders_ ? kDim : kAccent;
+            SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, 255);
+            SDL_RenderDrawRect(renderer_, &row);
         }
-
-        SDL_Rect icon{cx + (kCellW - kIconSize) / 2, cy + 8, kIconSize, kIconSize};
-        if (!g.icon && loads < kMaxTextureLoadsPerFrame) {
+        SDL_Rect icon{row.x + 4, y + 3, 48, 48};
+        if (!g.icon && loads < 3) {
             ++loads;
             games_ensure_texture(renderer_, g, kIconSize);
         }
         if (g.icon) {
             SDL_RenderCopy(renderer_, g.icon, nullptr, &icon);
         } else {
-            SDL_SetRenderDrawColor(renderer_, 40, 46, 60, 255);
+            SDL_SetRenderDrawColor(renderer_, 44, 52, 70, 255);
             SDL_RenderFillRect(renderer_, &icon);
         }
+        draw_text(g.name, icon.x + 60, y + 4, sel ? kWhite : kDim, 420);
+        auto it = folder_of_.find(g.title_id);
+        draw_text(it != folder_of_.end() ? it->second : std::string(kUnassigned), row.x + 500, y + 4, kDim, 210);
+    }
 
-        if (SDL_Texture* t = name_texture(g, kCellW - 16)) {
-            int w = 0, h = 0;
-            SDL_QueryTexture(t, nullptr, nullptr, &w, &h);
-            const int max_h = TTF_FontLineSkip(font_) * 2;  // tối đa 2 dòng
-            SDL_Rect src{0, 0, w, std::min(h, max_h)};
-            SDL_Rect dst{cx + (kCellW - w) / 2, icon.y + kIconSize + 4, w, src.h};
-            SDL_RenderCopy(renderer_, t, &src, &dst);
+    // Cột phải: folder đích
+    std::vector<std::string> options;
+    for (const auto& kv : store_.folders) options.push_back(kv.first);
+    options.push_back(std::string(kUnassigned) + " (bỏ khỏi folder)");
+    options.push_back("+ Tạo folder mới");
+    const int on = static_cast<int>(options.size());
+    const int ofirst = first_visible(assign_folder_sel_, on, rows);
+    for (int i = ofirst; i < std::min(on, ofirst + rows); ++i) {
+        const int y = kTop + (i - ofirst) * kRowH;
+        const bool sel = i == assign_folder_sel_;
+        SDL_Rect row{780, y, 470, kRowH - 6};
+        SDL_SetRenderDrawColor(renderer_, sel ? 34 : 18, sel ? 44 : 23, sel ? 62 : 34, 255);
+        SDL_RenderFillRect(renderer_, &row);
+        if (sel) {
+            const SDL_Color c = assign_focus_folders_ ? kAccent : kDim;
+            SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, 255);
+            SDL_RenderDrawRect(renderer_, &row);
         }
+        draw_text(options[i], row.x + 16, y + 14, sel && assign_focus_folders_ ? kWhite : kDim, 440);
     }
 
-    if (!games_.empty() && grid_sel_ < static_cast<int>(games_.size())) {
-        const GameEntry& g = games_[grid_sel_];
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "ID %016" PRIX64 "  v%u", g.title_id, g.version);
-        draw_text(buf, 40, kGridTop + kGridRows * kCellH + 2, kDim);
-    }
-
-    draw_footer("A Vòng quay    X Làm mới    + Thoát");
+    draw_footer(assign_focus_folders_ ? "A Gán vào folder    Trái: danh sách game    B Quay lại    X Làm mới"
+                                      : "A hoặc Phải: chọn folder    L/R Trang    B Quay lại    X Làm mới");
 }
 
-void App::draw_text(const std::string& text, int x, int y, SDL_Color color) {
+// ---------------------------------------------------------------------------
+// Vẽ chung
+
+void App::draw_text(const std::string& text, int x, int y, SDL_Color color, int max_w) {
     if (!font_ || text.empty()) return;
-    SDL_Surface* s = TTF_RenderUTF8_Blended(font_, text.c_str(), color);
-    if (!s) return;
-    SDL_Texture* t = SDL_CreateTextureFromSurface(renderer_, s);
-    SDL_Rect dst{x, y, s->w, s->h};
-    SDL_FreeSurface(s);
+    std::string key = text;
+    key += '\x01';
+    key += static_cast<char>(color.r);
+    key += static_cast<char>(color.g);
+    key += static_cast<char>(color.b);
+    SDL_Texture* t = nullptr;
+    auto it = text_cache_.find(key);
+    if (it != text_cache_.end()) {
+        t = it->second;
+    } else {
+        if (SDL_Surface* s = TTF_RenderUTF8_Blended(font_, text.c_str(), color)) {
+            t = SDL_CreateTextureFromSurface(renderer_, s);
+            SDL_FreeSurface(s);
+        }
+        text_cache_[key] = t;
+    }
     if (!t) return;
-    SDL_RenderCopy(renderer_, t, nullptr, &dst);
-    SDL_DestroyTexture(t);
+    int w = 0, h = 0;
+    SDL_QueryTexture(t, nullptr, nullptr, &w, &h);
+    const int dw = max_w > 0 ? std::min(w, max_w) : w;  // cắt chữ dài
+    SDL_Rect src{0, 0, dw, h};
+    SDL_Rect dst{x, y, dw, h};
+    SDL_RenderCopy(renderer_, t, &src, &dst);
+}
+
+void App::draw_header(const std::string& title) {
+    draw_text(title, 40, 20, kWhite, 800);
+    if (!status_.empty()) draw_text(status_, 860, 24, kDim, 400);
 }
 
 void App::draw_footer(const char* hints) {
     SDL_SetRenderDrawColor(renderer_, 20, 26, 38, 255);
-    SDL_Rect bar{0, kScreenH - 50, kScreenW, 50};
+    SDL_Rect bar{0, kScreenH - kFooterH, kScreenW, kFooterH};
     SDL_RenderFillRect(renderer_, &bar);
-    draw_text(hints, 40, kScreenH - 50 + (50 - kFontSize) / 2 - 2, kDim);
+    draw_text(hints, 40, kScreenH - kFooterH + (kFooterH - kFontSize) / 2 - 2, kDim);
 }
 
-SDL_Texture* App::name_texture(const GameEntry& g, int wrap_width) {
-    auto it = name_cache_.find(g.title_id);
-    if (it != name_cache_.end()) return it->second;
-    SDL_Texture* t = nullptr;
-    if (font_ && !g.name.empty()) {
-        if (SDL_Surface* s = TTF_RenderUTF8_Blended_Wrapped(font_, g.name.c_str(), kWhite,
-                                                            static_cast<Uint32>(wrap_width))) {
-            t = SDL_CreateTextureFromSurface(renderer_, s);
-            SDL_FreeSurface(s);
-        }
-    }
-    name_cache_[g.title_id] = t;  // lưu cả nullptr để không thử lại mỗi khung hình
-    return t;
-}
-
-void App::clear_name_cache() {
-    for (auto& kv : name_cache_) {
+void App::clear_text_cache() {
+    for (auto& kv : text_cache_) {
         if (kv.second) SDL_DestroyTexture(kv.second);
     }
-    name_cache_.clear();
+    text_cache_.clear();
 }

@@ -21,22 +21,29 @@ private:
     void update(double dt);
     void render();
 
-    // Vẽ chung
-    void draw_text(const std::string& text, int x, int y, SDL_Color color);
-    void draw_footer(const char* hints);
-    SDL_Texture* name_texture(const GameEntry& g, int wrap_width);
-    void clear_name_cache();
-
-    // Màn hình lưới tạm thời (task 1): kiểm tra dữ liệu game. Task 3 thay bằng FolderSelect thật.
-    void render_debug_grid();
-
-    // Task 2: màn quay + kết quả. Tạm thời quay trên toàn bộ game (task 3 đổi sang theo folder).
-    void enter_wheel();
-    void reload_wheel_items();
+    // Input / render theo màn hình
+    void input_folder_select(u64 down);
+    void input_wheel(u64 down);
+    void input_result(u64 down);
+    void input_assign(u64 down);
+    void render_folder_select();
+    void render_wheel();
     void render_result();
+    void render_assign();
 
-    bool spin_active_ = false;    // đã bấm quay, chưa chuyển sang Result
-    std::string result_error_;    // lỗi mở game hiện ở màn Result
+    // Điều hướng
+    void enter_wheel(const std::string& folder);
+    void enter_assign();
+    void reload_wheel_items();     // game của current_folder_ -> wheel_
+    void rebuild_folder_list();    // folder_names_ / folder_counts_ / folder_of_
+    void save_store();
+    bool ask_folder_name(std::string& out);  // bàn phím ảo (swkbd)
+
+    // Vẽ chung
+    void draw_text(const std::string& text, int x, int y, SDL_Color color, int max_w = 0);
+    void draw_footer(const char* hints);
+    void draw_header(const std::string& title);
+    void clear_text_cache();
 
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
@@ -50,8 +57,23 @@ private:
     PadState pad_{};
     bool pl_ready_ = false;
     bool games_ready_ = false;
-    std::string status_;                                // thông báo ngắn ở đầu màn hình
-    std::unordered_map<u64, SDL_Texture*> name_cache_;  // texture tên game, xóa khi quét lại
-    int grid_sel_ = 0;
-    int grid_scroll_row_ = 0;
+    std::string status_;   // thông báo ngắn ở đầu màn hình
+    std::unordered_map<std::string, SDL_Texture*> text_cache_;
+
+    // FolderSelect
+    std::vector<std::string> folder_names_;
+    std::vector<size_t> folder_counts_;
+    int folder_sel_ = 0;
+    std::string pending_delete_;   // bấm - lần 2 để xóa folder này
+
+    // Wheel / Result
+    std::string current_folder_;
+    bool spin_active_ = false;     // đã bấm quay, chưa chuyển sang Result
+    std::string result_error_;     // lỗi mở game hiện ở màn Result
+
+    // Assign
+    std::unordered_map<u64, std::string> folder_of_;  // title ID -> folder hiện tại
+    int assign_game_sel_ = 0;
+    int assign_folder_sel_ = 0;
+    bool assign_focus_folders_ = false;
 };

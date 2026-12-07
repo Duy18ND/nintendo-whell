@@ -4,7 +4,8 @@
 #include <string>
 #include <vector>
 
-constexpr const char* kUnassigned = "Chua phan loai";  // UI hiển thị bản tiếng Việt có dấu
+// Folder ảo: game không nằm trong folder nào. KHÔNG bao giờ được ghi vào JSON.
+constexpr const char* kUnassigned = "Chưa phân loại";
 
 struct FolderStore {
     std::map<std::string, std::vector<u64>> folders;  // tên folder -> danh sách title ID
@@ -21,5 +22,6 @@ std::vector<std::string> folders_names(const FolderStore& s, const std::vector<G
 std::vector<GameEntry*> folders_resolve(const FolderStore& s, const std::string& folder,
                                         std::vector<GameEntry>& games);
 
-// Gán game vào folder (gỡ khỏi folder cũ). Title ID của game đã xóa vẫn được giữ.
+// Gán game vào folder (gỡ khỏi folder cũ). folder = kUnassigned: chỉ gỡ. Folder chưa có thì tạo.
+// Title ID của game đã xóa (không truyền vào đây) vẫn được giữ nguyên trong store.
 void folders_assign(FolderStore& s, u64 title_id, const std::string& folder);
