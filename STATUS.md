@@ -148,6 +148,10 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
 - `games_init()` được gọi trong `App::init()` (sau SDL), không phải trong `main.cpp`.
   `games_init` thất bại thì app vẫn chạy và hiện thông báo.
 - `romfsInit()` / `romfsExit()` được gọi trong `App::init()` / `App::shutdown()` (cùng chỗ với `games_init()` và `plInitialize()`), không phải trong `main.cpp`. Nếu mở romfs lỗi, app tự dự phòng sang font hệ thống `pl`.
+- **Ảnh nền `romfs/backgrounds/` và icon `wheel.jpg` có nhân vật của bên thứ ba** (Nintendo, Pokémon,
+  Hollow Knight, Celeste...), trái quy tắc "không dùng asset bên thứ ba" trong AGENTS.md.
+  Người dùng quyết định ngày 2026-12-07: **dự án chỉ dùng cá nhân, không chia sẻ `.nro`**, nên được phép
+  đóng các ảnh này vào romfs. Nếu sau này muốn chia sẻ thì phải thay bằng nền tự vẽ trước.
 
 ## Lưu ý cho task sau
 - **`games_refresh` gán lại cả vector `games_`: mọi `GameEntry*` cũ (wheel, folders_resolve) đều
