@@ -1,6 +1,6 @@
 # STATUS
 
-Cập nhật lần cuối: task 0 (môi trường). Chưa có tính năng nào được triển khai.
+Cập nhật lần cuối: task 1 (danh sách game). Chưa test trên máy thật.
 Cách chia task và model: xem AGENT-PROMPTS.md.
 
 ## Cách build
@@ -13,6 +13,7 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
 - Build: `powershell -ExecutionPolicy Bypass -File build.ps1` (thêm `clean` để xóa build).
 - Không dùng `-Wextra`: header libnx sinh hàng loạt cảnh báo `missing-field-initializers`.
 - Docker Desktop trên máy này không khởi động được, không dùng.
+- Ví dụ chính thức có sẵn ở `C:\devkitPro\examples\switch` (đáng đọc: `app_controldata`, `graphics/sdl2`).
 
 ## Đã làm
 ### Lượt 1 (kiến trúc)
@@ -23,41 +24,71 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
 - [x] Chuyển `.h` vào `include/`, `.cpp` vào `source/` (trước đó nằm ở thư mục gốc)
 - [x] Makefile theo mẫu switch của devkitPro: TARGET = wheel, link SDL2 + SDL2_image + SDL2_ttf qua pkg-config
 - [x] AGENT-PROMPTS.md chia lại thành task 0-6, kèm model + effort đề xuất
+### Task 1 (danh sách game)
+- [x] `games.cpp`: liệt kê bằng `nsListApplicationRecord` (phân trang 64), lọc game đang cài,
+      lấy tên/tác giả/icon bằng `nsGetApplicationControlData` + `nsGetApplicationDesiredLanguage`
+      (dự phòng `nacpGetLanguageEntry`, rồi ngôn ngữ đầu tiên có tên), sắp xếp theo tên.
+- [x] Version = bản cao nhất của content meta loại Application/Patch (`nsListApplicationContentMetaStatus`).
+- [x] Giữ tên + texture cũ khi title_id + version không đổi; texture game đã xóa/đổi version được giải phóng.
+- [x] Cache trên SD: `sdmc:/switch/wheel/cache/<TID 16 hex>.bin` = header (magic `WHC1`, version,
+      độ dài) + tên + tác giả + JPEG. Sai magic/version thì đọc lại từ ns và ghi đè. Ghi qua file `.tmp`
+      rồi rename để không để lại file hỏng.
+- [x] RAM: lúc quét không nạp JPEG nếu đã có cache. `games_ensure_texture` đọc JPEG từ cache, thu nhỏ
+      128x128 (`SDL_SoftStretchLinear`), tạo texture rồi bỏ JPEG thô. JPEG chỉ nằm lại trong RAM khi
+      không ghi được cache.
+- [x] `ui.cpp` mức tối thiểu: SDL2 video + renderer vsync, font hệ thống (`pl`), màn hình lưới tạm
+      6x3 (icon + tên 2 dòng + title ID/version), D-pad chọn, `X` quét lại, `+` thoát.
+      Mỗi khung hình tạo tối đa 4 texture icon để không giật khi cuộn.
 
 ## Lệch giữa tài liệu và code (đã biết)
 - `kUnassigned` trong `include/folders.h` là `"Chua phan loai"` (không dấu), ARCHITECTURE.md ghi
-  `"Chưa phân loại"`. Lý do có thể là để khóa JSON ổn định khi font thiếu glyph. Task 3 phải chốt
-  một bản và sửa cho khớp.
+  `"Chưa phân loại"`. Task 3 phải chốt một bản và sửa cho khớp.
+- **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
+  Lý do: hằng số nút có trong header libnx (`HidNpadButton_*`), còn số nút SDL trên Switch chỉ có
+  trong ví dụ, không có định nghĩa chính thức. Vì vậy `SDL_Init` chỉ bật `SDL_INIT_VIDEO`.
+  ARCHITECTURE.md mục 4 đã sửa theo.
+- `games_init()` được gọi trong `App::init()` (sau SDL), không phải trong `main.cpp`.
+  `games_init` thất bại thì app vẫn chạy và hiện thông báo.
+- Không dùng `romfsInit()` ở task 1 (chưa có romfs). Task 5 thêm khi có font riêng.
 
-## Việc cần làm theo giai đoạn
-### Giai đoạn 1: khung và danh sách game (Sonnet)
-- [ ] Thiết lập Makefile từ ví dụ `graphics/sdl2`, đổi TARGET = wheel, APP_TITLE
-- [ ] games.cpp: quét game, lấy tên + icon, lọc game archived
-- [ ] Màn hình lưới icon + tên (tạm thời, để kiểm tra dữ liệu)
-### Giai đoạn 2: dải thẻ case-opening (Sonnet)
-- [ ] wheel.cpp theo thiết kế ở ARCHITECTURE.md mục 3
-### Giai đoạn 3: folder (Sonnet)
-- [ ] folders.cpp + JSON, màn hình FolderSelect và Assign
-- [ ] Làm mới danh sách (khi mở, khi vào màn hình quay, nút X)
-- [ ] Cache icon trên SD
-### Giai đoạn 4: mở game (Opus)
-- [ ] launcher.cpp
-### Giai đoạn 5: UI (Gemini) và review cuối (Opus)
+## Lưu ý cho task sau
+- **`games_refresh` gán lại cả vector `games_`: mọi `GameEntry*` cũ (wheel, folders_resolve) đều
+  hỏng sau khi quét lại.** Task 2/3 phải gọi lại `folders_resolve` + `wheel_.set_items` sau mỗi lần quét,
+  và không quét lại khi đang quay.
+- Game không đọc được control data bị bỏ khỏi danh sách (log qua nxlink).
+- Quét lần đầu (chưa có cache) có thể mất vài giây với nhiều game: hiện chữ "Đang quét..." trong lúc chờ.
+- Đổi ngôn ngữ hệ thống không làm mới tên đã cache (chỉ làm mới khi version đổi). Xóa thư mục cache để làm mới.
+- JSON (task 3): kho devkitPro có `switch-libjson-c` 0.16. Không có nlohmann/cJSON. Cấu trúc dữ liệu
+  đơn giản nên tự viết parser tối giản cũng được; nếu dùng libjson-c thì thêm vào Makefile.
 
-## Rủi ro / chưa xác minh (đọc kỹ trước khi code)
-Lượt 1 không đọc được header libnx thật (công cụ lỗi tạm thời), nên các tên dưới đây là
-từ trí nhớ. **Agent phải xác minh từng cái trong header trước khi dùng.**
+## Việc cần làm
+- [ ] Task 2: wheel.cpp (dải thẻ case-opening), màn Wheel + Result mức chức năng
+- [ ] Task 3: folders.cpp + JSON, màn FolderSelect + Assign, làm mới khi vào màn quay
+- [ ] Task 4: launcher.cpp
+- [ ] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
+- [ ] Task 6: review cuối
 
-| Mục | Tên hàm dự kiến | Mức chắc chắn | Ghi chú |
+## Rủi ro / chưa xác minh
+Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Phần "chưa xác minh" là **hành vi trên máy thật**.
+
+| Mục | API | Trạng thái | Ghi chú |
 |---|---|---|---|
-| Khởi tạo ns | `nsInitialize` / `nsExit` | Cao | Header `switch/services/ns.h` |
-| Liệt kê bản ghi game | `nsListApplicationRecord` | Cao | Xác minh chữ ký và kiểu `NsApplicationRecord` |
-| Lấy tên + icon | `nsGetApplicationControlData` | Cao | Xác minh `NsApplicationControlSource` và kích thước icon trong `NsApplicationControlData` |
-| Lấy tên từ NACP | `nacpGetLanguageEntry` | Trung bình | Xác minh trong `switch/nacp.h` |
-| Lọc game archived / không đủ nội dung | Chưa biết hàm | **Thấp** | Tìm trong `ns.h` hàm kiểm tra nội dung đã cài (ví dụ nhóm hàm "IsAnyApplicationEntityInstalled", "GetApplicationView" hoặc tương đương) |
-| Mở game | Chưa biết hàm | **Thấp** | Đọc mã nguồn Sphaira và nx-hbmenu (GitHub) xem họ launch từ .nro thế nào; có thể phụ thuộc applet mode vs title takeover |
-| Số ngẫu nhiên | `randomGet64` | Cao | `switch/runtime/...` hoặc `switch/services/...`, xác minh header |
-| JSON | thư viện | Chưa rõ | Kiểm tra `dkp-pacman -Ss json` xem có `switch-cjson` hay `switch-nlohmann-json`; không có thì tự viết parser tối giản vì cấu trúc dữ liệu đơn giản |
+| Khởi tạo ns | `nsInitialize` / `nsExit` | Header OK | TODO(verify): quyền truy cập ns từ .nro ở applet mode và title takeover |
+| Liệt kê bản ghi | `nsListApplicationRecord` | Header OK | Bản ghi gồm cả game archived, nên phải lọc |
+| Lọc game archived | `nsIsAnyApplicationEntityInstalled` + `nsListApplicationContentMetaStatus` | **TODO(verify)** | Coi là đã cài khi hàm đầu trả true VÀ có meta Application ngoài GameCard, hoặc title ID có trên thẻ đang cắm. Cần test: game archived, game chỉ còn bản update, game thẻ khi rút/cắm thẻ |
+| Game trên thẻ | `nsIsGameCardInserted` + `nsListApplicationIdOnGameCard` (5.0.0+) | **TODO(verify)** | Chưa rõ có cần `nsEnsureGameCardAccess` trước không |
+| Tên + icon | `nsGetApplicationControlData` (Source_Storage) | Header OK | Icon size = `actual_size - sizeof(NacpStruct)`, theo ví dụ `app_controldata` |
+| Ngôn ngữ tên | `nsGetApplicationDesiredLanguage`, dự phòng `nacpGetLanguageEntry` | Header OK | |
+| Font | `plInitialize(PlServiceType_User)` + `plGetSharedFontByType(Standard)` | **TODO(verify)** | Font hệ thống có thể thiếu dấu tiếng Việt (chữ "Làm mới", "Đang quét"). Task 5 thay bằng font romfs |
+| Mở game | Chưa biết hàm | **Thấp** | Task 4: đọc Sphaira và nx-hbmenu |
+| Số ngẫu nhiên | `randomGet64` | Header OK | `switch/kernel/random.h` |
+
+## Cách test task 1 trên máy (nxlink)
+1. Bật Switch vào hbmenu, bấm `Y` (chờ nxlink). Nên mở hbmenu bằng cách giữ `R` khi mở một game
+   (title takeover) để có đủ RAM.
+2. Trên PC: `C:\devkitPro\tools\bin\nxlink.exe -s wheel.nro` (`-s` để xem log).
+3. Kiểm tra: số game đúng, tên + icon đúng, game archived không hiện, `X` quét lại nhanh (dùng cache),
+   cài/xóa một game rồi bấm `X` thì danh sách cập nhật, thư mục `sdmc:/switch/wheel/cache/` có file `.bin`.
 
 ## Câu hỏi mở cho người dùng
 - Khi game mở thất bại, app nên thoát hay quay lại màn hình quay? (mặc định: quay lại và hiện thông báo)

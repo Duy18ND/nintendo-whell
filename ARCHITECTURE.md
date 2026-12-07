@@ -85,7 +85,7 @@ const char* launcher_error_text(LaunchResult r);
 Không treo khi thất bại: trả mã lỗi để UI hiện thông báo.
 
 ## 4. Khởi tạo / giải phóng (main.cpp)
-`socketInitializeDefault()` + `nxlinkStdio()` (chỉ phục vụ log), `nsInitialize()` (qua games_init), `romfsInit()` nếu dùng font trong romfs, SDL_Init (video + joystick), TTF_Init, IMG_Init. Giải phóng theo thứ tự ngược lại.
+`socketInitializeDefault()` + `nxlinkStdio()` (chỉ phục vụ log), `romfsInit()` nếu dùng font trong romfs. Trong `App::init()`: `padConfigureInput` + `padInitializeDefault` (nhập liệu bằng libnx pad, không dùng SDL joystick; lý do xem STATUS.md), SDL_Init (video), IMG_Init (JPG), TTF_Init, `plInitialize` (font hệ thống), `nsInitialize()` (qua games_init). Giải phóng theo thứ tự ngược lại.
 
 ## 5. Ràng buộc
 - Màn hình 1280x720 (docked 1920x1080 vẫn dùng logic 1280x720 rồi scale).

@@ -4,6 +4,8 @@
 #include "wheel.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
+#include <string>
+#include <unordered_map>
 
 enum class Screen { FolderSelect, Wheel, Result, Assign };
 
@@ -19,6 +21,15 @@ private:
     void update(double dt);
     void render();
 
+    // Vẽ chung
+    void draw_text(const std::string& text, int x, int y, SDL_Color color);
+    void draw_footer(const char* hints);
+    SDL_Texture* name_texture(const GameEntry& g, int wrap_width);
+    void clear_name_cache();
+
+    // Màn hình lưới tạm thời (task 1): kiểm tra dữ liệu game. Task 3 thay bằng FolderSelect thật.
+    void render_debug_grid();
+
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     TTF_Font* font_ = nullptr;
@@ -27,4 +38,12 @@ private:
     FolderStore store_;
     CaseWheel wheel_;
     bool running_ = true;
+
+    PadState pad_{};
+    bool pl_ready_ = false;
+    bool games_ready_ = false;
+    std::string status_;                                // thông báo ngắn ở đầu màn hình
+    std::unordered_map<u64, SDL_Texture*> name_cache_;  // texture tên game, xóa khi quét lại
+    int grid_sel_ = 0;
+    int grid_scroll_row_ = 0;
 };
