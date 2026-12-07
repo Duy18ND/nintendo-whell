@@ -1,9 +1,10 @@
-# DESIGN-UI: bản thiết kế giao diện (dành cho Gemini, lượt UI)
+# DESIGN-UI: bản thiết kế giao diện
 
 Màn hình logic 1280x720. Thiết kế cho chơi cầm tay (chữ đủ lớn) và docked.
 
 ## Phong cách
-- Nền tối, gần như đen xanh, một màu nhấn duy nhất (đề xuất cam hoặc cyan, chọn một).
+- Nền tối, gần như đen xanh, một màu nhấn duy nhất: Cyan `#00D4FF` (đã chọn ở task 5).
+- Bản đề xuất giao diện mới (ảnh nền thật, panel kính, 60 fps) nằm ở `docs/ui-preview.html`, chưa port sang C++.
 - Khung thẻ tự vẽ: hình chữ nhật bo góc, viền màu theo folder. KHÔNG dùng asset của Valve/CS2.
 - Font sans-serif đậm cho tên game, nhạt cho gợi ý nút. Hỗ trợ tiếng Việt có dấu (kiểm tra font có glyph).
 - Âm thanh: tiếng "tách" tự tổng hợp khi thẻ qua vạch, tiếng trúng khi dừng (sound.cpp). Kèm rung Joy-Con cùng nhịp (rumble.cpp). Không dùng asset âm thanh bên thứ ba.
@@ -36,4 +37,4 @@ Màn hình logic 1280x720. Thiết kế cho chơi cầm tay (chữ đủ lớn) 
 - Thanh gợi ý nút luôn nằm cố định ở chân màn hình.
 - Chuyển cảnh nhanh, tối đa ~200 ms. Không hiệu ứng nặng.
 - Chỉ vẽ thẻ nằm trong màn hình để tiết kiệm RAM/GPU.
-- Được phép sửa: `ui.cpp`, phần vẽ trong `wheel.cpp`, thư mục `romfs/`. Không đổi logic game/folder/launcher.
+- Khi làm giao diện chỉ sửa: `ui.cpp`, `draw.cpp`, phần vẽ trong `wheel.cpp`, thư mục `romfs/`. Không đổi logic game/folder/launcher.

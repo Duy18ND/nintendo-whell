@@ -13,6 +13,7 @@ folder tự quản lý bằng JSON.
   và nêu trong STATUS.md, tuyệt đối không bịa.
 - Không đổi interface trong ARCHITECTURE.md mà không ghi lý do vào STATUS.md.
 - Không dùng asset của Valve/CS2 hay bất kỳ bên thứ ba nào. Khung thẻ tự thiết kế.
+  Ngoại lệ do người dùng quyết định: `wheel.jpg` và `romfs/backgrounds/` (dùng cá nhân, xem STATUS.md). Không tự xóa/thay các ảnh này.
 - Âm thanh: chỉ tiếng "tách" và tiếng trúng tự tổng hợp bằng code (`sound.cpp`). Không dùng file âm thanh của Valve/CS2 hay bên thứ ba.
 - Mỗi lúc chỉ một agent sửa code. Commit Git sau mỗi lượt.
 

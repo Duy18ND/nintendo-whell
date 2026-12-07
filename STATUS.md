@@ -1,7 +1,7 @@
 # STATUS
 
-Cập nhật lần cuối: task 5 (giao diện theo DESIGN-UI.md, font OFL romfs, README.md, TESTING.md). Chưa test trên máy thật.
-Cách chia task và model: xem AGENT-PROMPTS.md.
+Cập nhật lần cuối: task 6 (review cuối + dọn code/tài liệu). Chưa test trên máy thật.
+Checklist test trên máy: TESTING.md. Cách build và cài: README.md.
 
 ## Cách build
 - devkitPro nằm ở `C:\devkitPro` (MSYS2 riêng ở `C:\devkitPro\msys2`, `/opt/devkitpro` được mount
@@ -12,7 +12,6 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
   `msys2-base` + kho `dkp-libs` / `dkp-windows` của pkg.devkitpro.org.
 - Build: `powershell -ExecutionPolicy Bypass -File build.ps1` (thêm `clean` để xóa build).
 - Không dùng `-Wextra`: header libnx sinh hàng loạt cảnh báo `missing-field-initializers`.
-- Docker Desktop trên máy này không khởi động được, không dùng.
 - Ví dụ chính thức có sẵn ở `C:\devkitPro\examples\switch` (đáng đọc: `app_controldata`, `graphics/sdl2`).
 
 ## Đã làm
@@ -23,7 +22,6 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
 - [x] `git init`, `.gitignore`
 - [x] Chuyển `.h` vào `include/`, `.cpp` vào `source/` (trước đó nằm ở thư mục gốc)
 - [x] Makefile theo mẫu switch của devkitPro: TARGET = wheel, link SDL2 + SDL2_image + SDL2_ttf qua pkg-config
-- [x] AGENT-PROMPTS.md chia lại thành task 0-6, kèm model + effort đề xuất
 ### Task 1 (danh sách game)
 - [x] `games.cpp`: liệt kê bằng `nsListApplicationRecord` (phân trang đến khi trả 0), lọc game đang cài,
       lấy tên/tác giả/icon bằng `nsGetApplicationControlData` (thử `CacheOnly` trước, rồi `Storage`)
@@ -61,7 +59,7 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
       Tiếng "tách" tổng hợp bằng code (sin tắt nhanh + nhiễu ngắn, 3 cao độ theo tốc độ dải), phát mỗi lần
       thẻ qua vạch, tối đa ~33 tiếng/giây; tiếng trúng 2 nốt khi dừng. Không dùng file âm thanh nào,
       không lấy âm thanh CS:GO/CS2 (asset của Valve). SDL audio (`SDL_QueueAudio`); mở thiết bị lỗi thì
-      app vẫn chạy, chỉ không có tiếng. AGENTS.md, ARCHITECTURE.md, DESIGN-UI.md, AGENT-PROMPTS.md đã sửa theo.
+      app vẫn chạy, chỉ không có tiếng. AGENTS.md, ARCHITECTURE.md, DESIGN-UI.md đã sửa theo.
 - [x] `wheel.h`: chỉ thêm thành viên private (dải, cache texture tên). Interface public giữ nguyên.
 - [x] `ui.cpp`: lưới tạm bấm `A` vào màn quay (tạm quay trên toàn bộ game, task 3 đổi sang folder).
       Wheel: `A` quay, `B` quay lại, `X` làm mới, mọi nút bị khóa khi đang quay (trừ `+`).
@@ -139,29 +137,6 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
       - **Bổ sung interface không phá vỡ tương thích trong `wheel.h`**: thêm `void set_folder_color(SDL_Color color)` (mặc định Cyan) để `ui.cpp` truyền màu viền thẻ theo folder đúng yêu cầu DESIGN-UI.md.
 - [x] `docs/ui-preview.html`: bản preview tương tác `1280x720` trên trình duyệt (dùng trực tiếp font trong `romfs/fonts/`) để xem UI/UX cả 4 màn hình trước khi test trên máy.
 - [x] `README.md` (cách build Windows/Linux/macOS, cài đặt SD/nxlink, điều khiển, đường dẫn SD, giấy phép font OFL) và `TESTING.md` (checklist test máy thật đủ 8 nhóm ca, gồm 0/1/nhiều game, JSON hỏng, game mới cài, game đã xóa/rút thẻ, mở game thất bại).
-
-## Lệch giữa tài liệu và code (đã biết)
-- **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
-  Lý do: hằng số nút có trong header libnx (`HidNpadButton_*`), còn số nút SDL trên Switch chỉ có
-  trong ví dụ, không có định nghĩa chính thức. Vì vậy `SDL_Init` chỉ bật `SDL_INIT_VIDEO`.
-  ARCHITECTURE.md mục 4 đã sửa theo.
-- `games_init()` được gọi trong `App::init()` (sau SDL), không phải trong `main.cpp`.
-  `games_init` thất bại thì app vẫn chạy và hiện thông báo.
-- `romfsInit()` / `romfsExit()` được gọi trong `App::init()` / `App::shutdown()` (cùng chỗ với `games_init()` và `plInitialize()`), không phải trong `main.cpp`. Nếu mở romfs lỗi, app tự dự phòng sang font hệ thống `pl`.
-- **Ảnh nền `romfs/backgrounds/` và icon `wheel.jpg` có nhân vật của bên thứ ba** (Nintendo, Pokémon,
-  Hollow Knight, Celeste...), trái quy tắc "không dùng asset bên thứ ba" trong AGENTS.md.
-  Người dùng quyết định ngày 2026-12-07: **dự án chỉ dùng cá nhân, không chia sẻ `.nro`**, nên được phép
-  đóng các ảnh này vào romfs. Nếu sau này muốn chia sẻ thì phải thay bằng nền tự vẽ trước.
-
-## Lưu ý cho task sau
-- **`games_refresh` gán lại cả vector `games_`: mọi `GameEntry*` cũ (wheel, folders_resolve) đều
-  hỏng sau khi quét lại.** Task 2/3 phải gọi lại `folders_resolve` + `wheel_.set_items` sau mỗi lần quét,
-  và không quét lại khi đang quay.
-- Game không đọc được control data bị bỏ khỏi danh sách (log qua nxlink).
-- Quét lần đầu (chưa có cache) có thể mất vài giây với nhiều game: hiện chữ "Đang quét..." trong lúc chờ.
-- Đổi ngôn ngữ hệ thống không làm mới tên đã cache (chỉ làm mới khi version đổi). Xóa thư mục cache để làm mới.
-- JSON (task 3): kho devkitPro có `switch-libjson-c` 0.16. Không có nlohmann/cJSON. Cấu trúc dữ liệu
-  đơn giản nên tự viết parser tối giản cũng được; nếu dùng libjson-c thì thêm vào Makefile.
 
 ### Task 6 (review cuối, 2026-12-07)
 Đọc lại toàn bộ code như người ngoài. Đối chiếu lại với header trong `C:\devkitPro`: libnx 4.12.0,
@@ -256,6 +231,40 @@ cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy l
 - giải phóng trong `App::shutdown()` trước khi hủy renderer;
 - nếu nạp ảnh nền lỗi thì dùng nền màu `kBg`.
 
+### Dọn code và tài liệu (sau task 6)
+- [x] **Module mới `draw.h/.cpp`** (hàm nội bộ, không đổi interface công khai nào). Trước đó `corner_dx`,
+      `fill_rounded_rect`, `draw_rounded_rect`, `utf8_pop_back`, đo chữ và cắt "..." bị chép y hệt ở cả
+      `ui.cpp` và `wheel.cpp` (~200 dòng). Nay cả hai dùng chung. ARCHITECTURE.md đã thêm dòng `draw`.
+- [x] Xóa code chết: `App::draw_text`, `App::draw_footer` (không ai gọi), hằng `kDim` trong `wheel.cpp`,
+      `#include <cinttypes>` thừa trong `ui.cpp`. Biên dịch thêm `-Wunused -Wunused-const-variable=2
+      -Wunused-function -Wshadow -Wformat=2`: chỉ còn cảnh báo `Screen::Result` trùng tên kiểu `Result`
+      của libnx. Vô hại vì là `enum class`, giữ nguyên.
+- [x] Bảo mật: không có mật khẩu/token/khóa trong file hay lịch sử Git. Mọi chuỗi in log dùng `printf` với
+      chuỗi định dạng cố định. Dữ liệu từ thẻ SD đều có giới hạn trước khi đọc: `folders.json` ≤ 1 MB, cache
+      `.bin` kiểm tra magic, version và độ dài tên/tác giả/icon. Tên folder chỉ là khóa JSON (có escape),
+      không bao giờ dùng làm đường dẫn file. Preview HTML escape mọi chuỗi trước khi chèn vào `innerHTML`.
+- [x] Tài liệu: xóa `AGENT-PROMPTS.md` (prompt task 0–6 đã làm xong, còn hướng dẫn Docker đã bỏ; xem lại
+      bằng `git show 5f101e3:AGENT-PROMPTS.md`). Bỏ 4 mục "Cách test task 1–4" trùng với TESTING.md
+      và mục câu hỏi đã chốt. ARCHITECTURE.md mục 4 và DESIGN-UI.md đã sửa cho khớp code.
+
+## Lệch giữa tài liệu và code (đã biết)
+- **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
+  Lý do: hằng số nút có trong header libnx (`HidNpadButton_*`), còn số nút SDL trên Switch chỉ có
+  trong ví dụ, không có định nghĩa chính thức. Vì vậy `SDL_Init` chỉ bật `SDL_INIT_VIDEO`.
+  ARCHITECTURE.md mục 4 đã sửa theo.
+- **Ảnh nền `romfs/backgrounds/` và icon `wheel.jpg` có nhân vật của bên thứ ba** (Nintendo, Pokémon,
+  Hollow Knight, Celeste...), trái quy tắc "không dùng asset bên thứ ba" trong AGENTS.md.
+  Người dùng quyết định ngày 2026-12-07: **dự án chỉ dùng cá nhân, không chia sẻ `.nro`**, nên được phép
+  đóng các ảnh này vào romfs. Nếu sau này muốn chia sẻ thì phải thay bằng nền tự vẽ trước.
+
+## Lưu ý cho task sau
+- **`games_refresh` gán lại cả vector `games_`: mọi `GameEntry*` cũ (wheel, folders_resolve) đều
+  hỏng sau khi quét lại.** Task 2/3 phải gọi lại `folders_resolve` + `wheel_.set_items` sau mỗi lần quét,
+  và không quét lại khi đang quay.
+- Game không đọc được control data bị bỏ khỏi danh sách (log qua nxlink).
+- Quét lần đầu (chưa có cache) có thể mất vài giây với nhiều game: hiện chữ "Đang quét..." trong lúc chờ.
+- Đổi ngôn ngữ hệ thống không làm mới tên đã cache (chỉ làm mới khi version đổi). Xóa thư mục cache để làm mới.
+
 ## Việc cần làm
 - [x] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
 - [x] Task 6: review cuối (chi tiết ở 2 mục Task 6 phía trên)
@@ -284,36 +293,3 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Số ngẫu nhiên | `randomGet64` | Header OK, đã dùng | `switch/kernel/random.h` |
 | Âm thanh | SDL2 audio (`SDL_OpenAudioDevice`, `SDL_QueueAudio`) | **TODO(verify)** | Độ trễ tiếng tách so với hình, âm lượng trên loa máy/TV. Có cần `SDL_HINT_AUDIO_*` riêng cho Switch không |
 | Vẽ bo góc & tam giác | Scanline `SDL_RenderFillRect` (bỏ `SDL_RenderGeometry`) | Đã giải quyết | Đổi sang vẽ bằng `SDL_RenderFillRect`, không còn phụ thuộc `SDL_RenderGeometry` trên driver Switch |
-
-## Cách test task 1 trên máy (nxlink)
-1. Bật Switch vào hbmenu, bấm `Y` (chờ nxlink). Nên mở hbmenu bằng cách giữ `R` khi mở một game
-   (title takeover) để có đủ RAM.
-2. Trên PC: `C:\devkitPro\tools\bin\nxlink.exe -s wheel.nro` (`-s` để xem log).
-3. Kiểm tra: số game đúng, tên + icon đúng, game archived không hiện, `X` quét lại nhanh (dùng cache),
-   cài/xóa một game rồi bấm `X` thì danh sách cập nhật, thư mục `sdmc:/switch/wheel/cache/` có file `.bin`.
-
-## Cách test task 2
-1. Lưới game -> `A` vào màn quay -> `A` quay. Kiểm tra: dải chạy mượt, chậm dần 6-8 giây, dừng ở thẻ
-   có viền sáng, thẻ dưới vạch đúng là game hiện ở màn Result.
-2. Tiếng tách khớp lúc thẻ qua vạch, thưa dần khi chậm lại, có tiếng trúng lúc dừng.
-3. Thử folder 1 game, folder nhiều game, quay nhiều lần liên tiếp.
-
-## Cách test task 3
-1. Lần đầu chỉ có "Chưa phân loại". `Y` -> Phải -> "Tạo folder mới" -> nhập tên -> gán vài game.
-2. Thoát, mở lại: folder còn nguyên, `sdmc:/switch/wheel/folders.json` đúng dạng.
-3. Sửa tay folders.json cho hỏng -> mở app: có thông báo, không crash; gán 1 game -> có `folders.json.bak`.
-4. Xóa 1 game đã gán -> `X`: game biến khỏi folder, ID vẫn trong JSON; cài lại -> về đúng folder.
-5. Cài game mới -> `X`: game hiện ở "Chưa phân loại".
-6. Folder rỗng -> `A`: màn quay hiện "Folder này chưa có game".
-7. `-` hai lần để xóa folder.
-
-## Cách test task 4
-1. Title takeover (giữ R khi mở một game -> hbmenu -> wheel.nro): quay, `A` mở game -> game trúng mở ra.
-2. Applet mode (Album -> hbmenu) khi KHÔNG có game nào đang mở: như trên.
-3. Applet mode khi CÓ game đang tạm dừng: app hiện "Tắt âm thanh vì đang có game tạm dừng", không crash.
-   Bấm mở game: ghi lại hệ thống làm gì (lỗi / hỏi đóng game / mở luôn) và mã lỗi trong log nxlink.
-4. Game thẻ: quay trúng game thẻ, rút thẻ, bấm `A` -> báo "Game không còn chơi được", `B` -> danh sách quét lại.
-5. Nếu sau 8 giây game chưa mở: ghi lại log `[launcher]` gửi cho agent.
-
-## Câu hỏi mở cho người dùng
-- (Đã chốt mặc định) Mở game thất bại: ở lại màn Result, hiện lỗi + hướng dẫn, `B` quay lại màn quay.

@@ -1,4 +1,5 @@
 #include "wheel.h"
+#include "draw.h"
 #include "rumble.h"
 #include "sound.h"
 
@@ -40,7 +41,6 @@ constexpr SDL_Color kCardTopSheen{29, 41, 64, 255};
 constexpr SDL_Color kIconWell{12, 18, 30, 255};
 constexpr SDL_Color kAccent{0, 212, 255, 255};
 constexpr SDL_Color kText{240, 244, 250, 255};
-constexpr SDL_Color kDim{142, 155, 178, 255};
 
 // Số thực ngẫu nhiên trong [0, 1) từ randomGet64 (switch/kernel/random.h).
 double rand01() {
@@ -57,73 +57,6 @@ double ease_out_quart(double t) {
 
 long card_under(double offset) {
     return static_cast<long>(std::floor(offset / kPitch));
-}
-
-int corner_dx(int radius, int dy) {
-    if (radius <= 0) return 0;
-    const double y = static_cast<double>(radius) - 0.5 - static_cast<double>(dy);
-    const double r = static_cast<double>(radius);
-    const double under = r * r - y * y;
-    if (under <= 0.0) return radius;
-    return std::max(0, static_cast<int>(std::floor(r - std::sqrt(under))));
-}
-
-void fill_rounded_rect(SDL_Renderer* r, const SDL_Rect& rect, int radius, SDL_Color c) {
-    if (rect.w <= 0 || rect.h <= 0 || c.a == 0) return;
-    const int rad = std::min(radius, std::min(rect.w / 2, rect.h / 2));
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
-    if (rad <= 0) {
-        SDL_RenderFillRect(r, &rect);
-        return;
-    }
-    if (rect.h > 2 * rad) {
-        SDL_Rect mid{rect.x, rect.y + rad, rect.w, rect.h - 2 * rad};
-        SDL_RenderFillRect(r, &mid);
-    }
-    for (int dy = 0; dy < rad; ++dy) {
-        const int dx = corner_dx(rad, dy);
-        const int w = rect.w - 2 * dx;
-        if (w <= 0) continue;
-        SDL_Rect top{rect.x + dx, rect.y + dy, w, 1};
-        SDL_Rect bot{rect.x + dx, rect.y + rect.h - 1 - dy, w, 1};
-        SDL_RenderFillRect(r, &top);
-        SDL_RenderFillRect(r, &bot);
-    }
-}
-
-void draw_rounded_rect(SDL_Renderer* r, const SDL_Rect& rect, int radius, int thickness, SDL_Color c) {
-    if (rect.w <= 0 || rect.h <= 0 || thickness <= 0 || c.a == 0) return;
-    const int rad = std::min(radius, std::min(rect.w / 2, rect.h / 2));
-    const int t = std::min(thickness, std::min(rect.w / 2, rect.h / 2));
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
-
-    if (rect.w > 2 * rad) {
-        SDL_Rect top{rect.x + rad, rect.y, rect.w - 2 * rad, t};
-        SDL_Rect bot{rect.x + rad, rect.y + rect.h - t, rect.w - 2 * rad, t};
-        SDL_RenderFillRect(r, &top);
-        SDL_RenderFillRect(r, &bot);
-    }
-    if (rect.h > 2 * rad) {
-        SDL_Rect left{rect.x, rect.y + rad, t, rect.h - 2 * rad};
-        SDL_Rect right{rect.x + rect.w - t, rect.y + rad, t, rect.h - 2 * rad};
-        SDL_RenderFillRect(r, &left);
-        SDL_RenderFillRect(r, &right);
-    }
-    const int inner_rad = std::max(0, rad - t);
-    for (int dy = 0; dy < rad; ++dy) {
-        const int dx_out = corner_dx(rad, dy);
-        const int dx_in = (dy < t) ? rad : std::max(dx_out + t, t + corner_dx(inner_rad, dy - t));
-        const int seg_w = std::min(rad, dx_in) - dx_out;
-        if (seg_w <= 0) continue;
-        SDL_Rect tl{rect.x + dx_out, rect.y + dy, seg_w, 1};
-        SDL_Rect tr{rect.x + rect.w - dx_out - seg_w, rect.y + dy, seg_w, 1};
-        SDL_Rect bl{rect.x + dx_out, rect.y + rect.h - 1 - dy, seg_w, 1};
-        SDL_Rect br{rect.x + rect.w - dx_out - seg_w, rect.y + rect.h - 1 - dy, seg_w, 1};
-        SDL_RenderFillRect(r, &tl);
-        SDL_RenderFillRect(r, &tr);
-        SDL_RenderFillRect(r, &bl);
-        SDL_RenderFillRect(r, &br);
-    }
 }
 
 // Vẽ tam giác bằng dải ngang (không phụ thuộc SDL_RenderGeometry).
@@ -155,30 +88,6 @@ SDL_Color mix_color(SDL_Color a, SDL_Color b, double t) {
         static_cast<Uint8>(std::lround(a.b + (b.b - a.b) * t)),
         static_cast<Uint8>(std::lround(a.a + (b.a - a.a) * t)),
     };
-}
-
-void utf8_pop_back(std::string& s) {
-    while (!s.empty()) {
-        const unsigned char ch = static_cast<unsigned char>(s.back());
-        s.pop_back();
-        if ((ch & 0xC0) != 0x80) break;  // dừng sau khi bỏ xong byte đầu của codepoint
-    }
-}
-
-int text_width(TTF_Font* font, const std::string& s) {
-    int w = 0, h = 0;
-    if (!font || s.empty()) return 0;
-    TTF_SizeUTF8(font, s.c_str(), &w, &h);
-    return w;
-}
-
-std::string fit_with_ellipsis(TTF_Font* font, std::string s, int max_w) {
-    static constexpr const char* kEllipsis = "...";
-    while (!s.empty() && text_width(font, s + kEllipsis) > max_w) {
-        utf8_pop_back(s);
-        while (!s.empty() && s.back() == ' ') s.pop_back();
-    }
-    return s.empty() ? std::string(kEllipsis) : s + kEllipsis;
 }
 
 // Chia tên game thành tối đa 2 dòng vừa với max_w; nếu còn dư thì cắt thêm "...".
@@ -214,12 +123,12 @@ std::string wrap_two_lines(TTF_Font* font, const std::string& name, int max_w) {
         std::string w0 = words[0];
         std::string head = w0;
         while (!head.empty() && text_width(font, head) > max_w) utf8_pop_back(head);
-        if (head.empty()) return fit_with_ellipsis(font, w0, max_w);
+        if (head.empty()) return ellipsize(font, w0, max_w);
         line1 = head;
         std::string rem = w0.substr(head.size());
         for (size_t k = 1; k < words.size(); ++k) rem += " " + words[k];
         if (text_width(font, rem) <= max_w) return line1 + "\n" + rem;
-        return line1 + "\n" + fit_with_ellipsis(font, std::move(rem), max_w);
+        return line1 + "\n" + ellipsize(font, std::move(rem), max_w);
     }
 
     if (idx >= words.size()) return line1;
@@ -238,7 +147,7 @@ std::string wrap_two_lines(TTF_Font* font, const std::string& name, int max_w) {
         }
     }
     if (overflow) {
-        line2 = fit_with_ellipsis(font, std::move(line2), max_w);
+        line2 = ellipsize(font, std::move(line2), max_w);
     }
     return line1 + "\n" + line2;
 }

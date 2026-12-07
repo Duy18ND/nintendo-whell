@@ -15,7 +15,7 @@ Start -> [FolderSelect] --A--> [Wheel] --(dừng)--> [Result] --A--> Launch game
           [Assign]            [FolderSelect]
  (gán game vào folder)
 ```
-Nút `X` ở mọi màn hình: làm mới danh sách game. `+` thoát app.
+Nút `X` (trừ màn Result và lúc đang quay): làm mới danh sách game. `+` thoát app ở mọi màn hình.
 
 ## 3. Module và interface công khai
 
@@ -28,6 +28,7 @@ Nút `X` ở mọi màn hình: làm mới danh sách game. `+` thoát app.
 | `sound.h/.cpp` | Tổng hợp và phát tiếng tách / tiếng trúng (SDL audio queue) |
 | `rumble.h/.cpp` | Rung HD Rumble theo nhịp thẻ qua vạch và khi trúng |
 | `ui.h/.cpp` | Điều phối màn hình, nhập liệu Joy-Con, vẽ chung (font, nút gợi ý) |
+| `draw.h/.cpp` | Hàm vẽ dùng chung cho ui/wheel: bo góc bằng `SDL_RenderFillRect`, cắt chữ UTF-8 "..." |
 | `main.cpp` | Khởi tạo/giải phóng libnx + SDL2, vòng lặp chính |
 
 ### games
@@ -89,8 +90,12 @@ bool launcher_is_applet_with_suspended_app();  // thêm ở task 4: tắt âm th
 ```
 Không treo khi thất bại: trả mã lỗi để UI hiện thông báo. Ok = hệ thống đã nhận lệnh (`appletRequestLaunchApplication`); app không tự thoát, hệ thống tự đóng app rồi mở game.
 
-## 4. Khởi tạo / giải phóng (main.cpp)
-`socketInitializeDefault()` + `nxlinkStdio()` (chỉ phục vụ log), `romfsInit()` nếu dùng font trong romfs. Trong `App::init()`: `padConfigureInput` + `padInitializeDefault` (nhập liệu bằng libnx pad, không dùng SDL joystick; lý do xem STATUS.md), SDL_Init (video), IMG_Init (JPG), TTF_Init, `plInitialize` (font hệ thống), `nsInitialize()` (qua games_init). Giải phóng theo thứ tự ngược lại.
+## 4. Khởi tạo / giải phóng
+`main.cpp`: `socketInitializeDefault()` + `nxlinkStdio()` (chỉ phục vụ log), rồi `App::init` / `run` / `shutdown`.
+
+`App::init()` theo thứ tự: `padConfigureInput` + `padInitializeDefault` (nhập liệu bằng libnx pad, không dùng SDL joystick; lý do xem STATUS.md), `rumble_init`, `SDL_Init(VIDEO)`, `IMG_Init(JPG)`, `sound_init` (bỏ qua ở applet mode khi có game tạm dừng), `TTF_Init`, cửa sổ + renderer, `romfsInit` + font Be Vietnam Pro (lỗi thì `plInitialize` + font hệ thống), `folders_load`, `games_init` (`nsInitialize`, `ncmInitialize`), quét game lần đầu. `games_init` lỗi thì app vẫn chạy và báo trên header.
+
+`App::shutdown()` giải phóng theo thứ tự ngược lại: mọi texture (tên thẻ, chữ, icon) trước khi đóng font, `TTF_CloseFont` trước `romfsExit`, renderer trước `SDL_Quit`, `games_exit` sau cùng.
 
 ## 5. Ràng buộc
 - Màn hình 1280x720 (docked 1920x1080 vẫn dùng logic 1280x720 rồi scale).

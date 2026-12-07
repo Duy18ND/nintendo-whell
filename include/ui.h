@@ -40,8 +40,6 @@ private:
     bool ask_folder_name(std::string& out);  // bàn phím ảo (swkbd)
 
     // Vẽ chung
-    void draw_text(const std::string& text, int x, int y, SDL_Color color, int max_w = 0);
-    void draw_footer(const char* hints);
     void draw_header(const std::string& title);
     void clear_text_cache();
 

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "draw.h"
 #include "launcher.h"
 #include "rumble.h"
 #include "sound.h"
@@ -6,7 +7,6 @@
 #include <SDL2/SDL_image.h>
 #include <algorithm>
 #include <array>
-#include <cinttypes>
 #include <cmath>
 #include <cstdio>
 #include <sys/stat.h>
@@ -162,7 +162,7 @@ struct UiVisualState {
 UiVisualState g_ui;
 
 // ---------------------------------------------------------------------------
-// Hàm phụ hình học & chữ (chỉ dùng SDL_RenderFillRect, an toàn trên mọi driver Switch)
+// Hàm phụ (vẽ bo góc, cắt chữ UTF-8: xem draw.h)
 
 int first_visible(int sel, int count, int rows) {
     if (count <= rows) return 0;
@@ -182,73 +182,6 @@ bool file_exists(const char* path) {
     return stat(path, &st) == 0;
 }
 
-int corner_dx(int radius, int dy) {
-    if (radius <= 0) return 0;
-    const double y = static_cast<double>(radius) - 0.5 - static_cast<double>(dy);
-    const double r = static_cast<double>(radius);
-    const double under = r * r - y * y;
-    if (under <= 0.0) return radius;
-    return std::max(0, static_cast<int>(std::floor(r - std::sqrt(under))));
-}
-
-void fill_rounded_rect(SDL_Renderer* r, const SDL_Rect& rect, int radius, SDL_Color c) {
-    if (rect.w <= 0 || rect.h <= 0 || c.a == 0) return;
-    const int rad = std::min(radius, std::min(rect.w / 2, rect.h / 2));
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
-    if (rad <= 0) {
-        SDL_RenderFillRect(r, &rect);
-        return;
-    }
-    if (rect.h > 2 * rad) {
-        SDL_Rect mid{rect.x, rect.y + rad, rect.w, rect.h - 2 * rad};
-        SDL_RenderFillRect(r, &mid);
-    }
-    for (int dy = 0; dy < rad; ++dy) {
-        const int dx = corner_dx(rad, dy);
-        const int w = rect.w - 2 * dx;
-        if (w <= 0) continue;
-        SDL_Rect top{rect.x + dx, rect.y + dy, w, 1};
-        SDL_Rect bot{rect.x + dx, rect.y + rect.h - 1 - dy, w, 1};
-        SDL_RenderFillRect(r, &top);
-        SDL_RenderFillRect(r, &bot);
-    }
-}
-
-void draw_rounded_rect(SDL_Renderer* r, const SDL_Rect& rect, int radius, int thickness, SDL_Color c) {
-    if (rect.w <= 0 || rect.h <= 0 || thickness <= 0 || c.a == 0) return;
-    const int rad = std::min(radius, std::min(rect.w / 2, rect.h / 2));
-    const int t = std::min(thickness, std::min(rect.w / 2, rect.h / 2));
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
-
-    if (rect.w > 2 * rad) {
-        SDL_Rect top{rect.x + rad, rect.y, rect.w - 2 * rad, t};
-        SDL_Rect bot{rect.x + rad, rect.y + rect.h - t, rect.w - 2 * rad, t};
-        SDL_RenderFillRect(r, &top);
-        SDL_RenderFillRect(r, &bot);
-    }
-    if (rect.h > 2 * rad) {
-        SDL_Rect left{rect.x, rect.y + rad, t, rect.h - 2 * rad};
-        SDL_Rect right{rect.x + rect.w - t, rect.y + rad, t, rect.h - 2 * rad};
-        SDL_RenderFillRect(r, &left);
-        SDL_RenderFillRect(r, &right);
-    }
-    const int inner_rad = std::max(0, rad - t);
-    for (int dy = 0; dy < rad; ++dy) {
-        const int dx_out = corner_dx(rad, dy);
-        const int dx_in = (dy < t) ? rad : std::max(dx_out + t, t + corner_dx(inner_rad, dy - t));
-        const int seg_w = std::min(rad, dx_in) - dx_out;
-        if (seg_w <= 0) continue;
-        SDL_Rect tl{rect.x + dx_out, rect.y + dy, seg_w, 1};
-        SDL_Rect tr{rect.x + rect.w - dx_out - seg_w, rect.y + dy, seg_w, 1};
-        SDL_Rect bl{rect.x + dx_out, rect.y + rect.h - 1 - dy, seg_w, 1};
-        SDL_Rect br{rect.x + rect.w - dx_out - seg_w, rect.y + rect.h - 1 - dy, seg_w, 1};
-        SDL_RenderFillRect(r, &tl);
-        SDL_RenderFillRect(r, &tr);
-        SDL_RenderFillRect(r, &bl);
-        SDL_RenderFillRect(r, &br);
-    }
-}
-
 void draw_scrollbar(SDL_Renderer* r, int x, int y, int h, int first, int visible, int total) {
     if (total <= visible || h <= 20) return;
     fill_rounded_rect(r, {x, y, 6, h}, 3, {24, 34, 54, 255});
@@ -256,32 +189,6 @@ void draw_scrollbar(SDL_Renderer* r, int x, int y, int h, int first, int visible
     const int max_first = std::max(1, total - visible);
     const int thumb_y = y + (h - thumb_h) * first / max_first;
     fill_rounded_rect(r, {x, thumb_y, 6, thumb_h}, 3, {0, 212, 255, 165});
-}
-
-void utf8_pop_back(std::string& s) {
-    while (!s.empty()) {
-        const unsigned char ch = static_cast<unsigned char>(s.back());
-        s.pop_back();
-        if ((ch & 0xC0) != 0x80) break;
-    }
-}
-
-int measure_width(TTF_Font* font, const std::string& text) {
-    int w = 0, h = 0;
-    if (!font || text.empty()) return 0;
-    TTF_SizeUTF8(font, text.c_str(), &w, &h);
-    return w;
-}
-
-std::string truncate_ellipsis(TTF_Font* font, const std::string& text, int max_w) {
-    if (!font || max_w <= 0 || measure_width(font, text) <= max_w) return text;
-    std::string out = text;
-    static constexpr const char* kDots = "...";
-    while (!out.empty() && measure_width(font, out + kDots) > max_w) {
-        utf8_pop_back(out);
-        while (!out.empty() && out.back() == ' ') out.pop_back();
-    }
-    return out.empty() ? std::string(kDots) : out + kDots;
 }
 
 // truncate_ellipsis có cache (dùng trong vòng lặp vẽ).
@@ -1013,7 +920,7 @@ void App::render_wheel() {
     fill_rounded_rect(renderer_, {tag.x + 18, tag.y + 16, 12, 12}, 6, fc);
     render_text(renderer_, text_cache_, FontRole::Bold, current_folder_,
                 tag.x + 40, tag.y + 10, kWhite, 230);
-    const int cw = measure_width(g_ui.font_hint, count_buf);
+    const int cw = text_width(g_ui.font_hint, count_buf);
     render_text(renderer_, text_cache_, FontRole::Hint, count_buf,
                 tag.x + tag.w - 20 - cw, tag.y + 11, kDim, 220);
 
@@ -1336,10 +1243,6 @@ void App::render_assign() {
 // ---------------------------------------------------------------------------
 // Vẽ chung
 
-void App::draw_text(const std::string& text, int x, int y, SDL_Color color, int max_w) {
-    render_text(renderer_, text_cache_, FontRole::Regular, text, x, y, color, max_w);
-}
-
 void App::draw_header(const std::string& title) {
     SDL_Rect bar{0, 0, kScreenW, kHeaderH};
     SDL_SetRenderDrawColor(renderer_, kBarBg.r, kBarBg.g, kBarBg.b, 255);
@@ -1354,7 +1257,7 @@ void App::draw_header(const std::string& title) {
 
     if (!status_.empty()) {
         const std::string& shown = truncate_cached(FontRole::Hint, status_, 430);
-        const int sw = measure_width(g_ui.font_hint, shown);
+        const int sw = text_width(g_ui.font_hint, shown);
         const int pill_w = std::min(460, sw + 30);
         SDL_Rect pill{kScreenW - 36 - pill_w, 20, pill_w, 34};
         const bool is_warn = status_.find("Lỗi") != std::string::npos ||
@@ -1365,10 +1268,6 @@ void App::draw_header(const std::string& title) {
         render_text(renderer_, text_cache_, FontRole::Hint, shown,
                     pill.x + 15, pill.y + 6, is_warn ? kError : kTextSoft);
     }
-}
-
-void App::draw_footer(const char* hints) {
-    render_footer_items(renderer_, text_cache_, {}, hints);
 }
 
 void App::clear_text_cache() {
