@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <sys/stat.h>
+#include <unordered_set>
 
 // Giao diện theo DESIGN-UI.md (1280x720 logic, nền xanh đen, 1 màu nhấn Cyan, font OFL romfs).
 //   FolderSelect --A--> Wheel --(dừng)--> Result --A--> mở game
@@ -98,6 +99,12 @@ struct UiVisualState {
     int winner_tex_w = 0;
     int winner_tex_h = 0;
 
+    // Lỗi mở game nhiều dòng ở màn Result (trước đây tạo + hủy texture ở mỗi khung hình).
+    std::string error_tex_text;
+    SDL_Texture* error_tex = nullptr;
+    int error_tex_w = 0;
+    int error_tex_h = 0;
+
     void clear_winner_cache() {
         if (winner_tex) {
             SDL_DestroyTexture(winner_tex);
@@ -107,6 +114,16 @@ struct UiVisualState {
         winner_tex_name.clear();
         winner_tex_w = 0;
         winner_tex_h = 0;
+    }
+
+    void clear_error_cache() {
+        if (error_tex) {
+            SDL_DestroyTexture(error_tex);
+            error_tex = nullptr;
+        }
+        error_tex_text.clear();
+        error_tex_w = 0;
+        error_tex_h = 0;
     }
 
     void close_fonts() {
@@ -506,6 +523,7 @@ void App::run() {
 
 void App::shutdown() {
     g_ui.clear_winner_cache();
+    g_ui.clear_error_cache();
     wheel_.set_items({});  // giải phóng texture tên của dải trước khi hủy renderer
     clear_text_cache();
     games_free_textures(games_);
@@ -594,9 +612,19 @@ void App::rebuild_folder_list() {
 
 void App::reload_wheel_items() {
     if (spin_active_) return;  // không bao giờ đổi dải khi đang quay
+    std::vector<GameEntry*> items = current_folder_.empty() ? std::vector<GameEntry*>{}
+                                                            : folders_resolve(store_, current_folder_, games_);
+    // VRAM: chỉ giữ icon của game trong folder đang quay (64 KB/icon; 300 game = ~19 MB nếu giữ hết).
+    // Icon khác được nạp lại từ cache SD khi cần (màn Assign, folder khác).
+    std::unordered_set<const GameEntry*> keep(items.begin(), items.end());
+    for (auto& g : games_) {
+        if (g.icon && !keep.count(&g)) {
+            SDL_DestroyTexture(g.icon);
+            g.icon = nullptr;
+        }
+    }
     wheel_.set_folder_color(folder_color(current_folder_));
-    wheel_.set_items(current_folder_.empty() ? std::vector<GameEntry*>{}
-                                             : folders_resolve(store_, current_folder_, games_));
+    wheel_.set_items(std::move(items));
 }
 
 void App::save_store() {
@@ -751,6 +779,8 @@ void App::input_assign(u64 down) {
 
     if (down & HidNpadButton_B) {
         rebuild_folder_list();
+        // Màn Assign nạp icon của mọi game đã cuộn qua: bỏ hết những icon không thuộc dải hiện tại.
+        reload_wheel_items();
         screen_ = Screen::FolderSelect;
         trigger_screen_fade();
         return;
@@ -1099,19 +1129,24 @@ void App::render_result() {
         } else {
             fill_rounded_rect(renderer_, banner, 12, kErrorBg);
             draw_rounded_rect(renderer_, banner, 12, 1, kError);
-            // Lỗi dài: cho phép tự xuống dòng căn giữa gọn gàng
-            if (g_ui.font_hint) {
+            // Lỗi dài: tự xuống dòng căn giữa. Texture chỉ tạo lại khi nội dung lỗi đổi.
+            if (g_ui.font_hint && g_ui.error_tex_text != result_error_) {
+                g_ui.clear_error_cache();
+                g_ui.error_tex_text = result_error_;
                 TTF_SetFontWrappedAlign(g_ui.font_hint, TTF_WRAPPED_ALIGN_CENTER);
                 if (SDL_Surface* s = TTF_RenderUTF8_Blended_Wrapped(g_ui.font_hint, result_error_.c_str(), kError,
                                                                     static_cast<Uint32>(box_w - 36))) {
-                    SDL_Texture* t = SDL_CreateTextureFromSurface(renderer_, s);
-                    SDL_Rect dst{(kScreenW - s->w) / 2, banner.y + (banner.h - s->h) / 2, s->w, s->h};
+                    g_ui.error_tex = SDL_CreateTextureFromSurface(renderer_, s);
+                    g_ui.error_tex_w = s->w;
+                    g_ui.error_tex_h = s->h;
                     SDL_FreeSurface(s);
-                    if (t) {
-                        SDL_RenderCopy(renderer_, t, nullptr, &dst);
-                        SDL_DestroyTexture(t);
-                    }
                 }
+            }
+            if (g_ui.error_tex) {
+                const int dh = std::min(g_ui.error_tex_h, banner.h - 8);
+                SDL_Rect src{0, 0, g_ui.error_tex_w, dh};
+                SDL_Rect dst{(kScreenW - g_ui.error_tex_w) / 2, banner.y + (banner.h - dh) / 2, g_ui.error_tex_w, dh};
+                SDL_RenderCopy(renderer_, g_ui.error_tex, &src, &dst);
             }
         }
     } else if (!g->author.empty()) {
@@ -1195,7 +1230,7 @@ void App::render_assign() {
             }
 
             SDL_Rect icon{row.x + 8, row.y + 5, 44, 44};
-            if (!g.icon && loads < 3) {
+            if (!g.icon && !g.icon_failed && loads < 3) {
                 ++loads;
                 games_ensure_texture(renderer_, g, kIconSize);
             }

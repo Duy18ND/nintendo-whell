@@ -12,6 +12,7 @@ struct GameEntry {
     u32 version = 0;                 // dùng để làm mới cache icon khi game cập nhật
     std::vector<uint8_t> icon_jpeg;  // dữ liệu JPEG thô (có thể rỗng)
     SDL_Texture* icon = nullptr;     // texture đã thu nhỏ, tạo bởi games_ensure_texture
+    bool icon_failed = false;        // giải mã icon lỗi: không thử lại mỗi khung (task 6, xem STATUS.md)
 };
 
 bool games_init();

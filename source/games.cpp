@@ -252,6 +252,8 @@ bool games_init() {
     Result rc = nsInitialize();
     if (R_FAILED(rc)) {
         std::printf("[games] nsInitialize loi 0x%x\n", rc);
+        std::free(g_control);  // games_exit không được gọi khi init lỗi
+        g_control = nullptr;
         return false;
     }
     g_ns_ready = true;
@@ -345,7 +347,10 @@ bool games_is_launchable(u64 title_id) {
 
 bool games_ensure_texture(SDL_Renderer* r, GameEntry& g, int size) {
     if (g.icon) return true;
-    if (!r || size <= 0) return false;
+    if (g.icon_failed || !r || size <= 0) return false;
+    // Lỗi ở bất kỳ bước nào: đánh dấu để không đọc thẻ SD + giải mã lại ở mỗi khung hình.
+    // Cờ tự xóa ở lần games_refresh sau (GameEntry tạo mới), nên bấm X là thử lại.
+    g.icon_failed = true;
 
     std::vector<uint8_t> from_cache;
     const std::vector<uint8_t>* src = &g.icon_jpeg;
@@ -372,6 +377,7 @@ bool games_ensure_texture(SDL_Renderer* r, GameEntry& g, int size) {
     g.icon = SDL_CreateTextureFromSurface(r, small);
     SDL_FreeSurface(small);
     if (!g.icon) return false;
+    g.icon_failed = false;
 
     // Đã có texture: bỏ JPEG thô để tiết kiệm RAM (applet mode). Cần lại thì đọc từ cache.
     std::vector<uint8_t>().swap(g.icon_jpeg);

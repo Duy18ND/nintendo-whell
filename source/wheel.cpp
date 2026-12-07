@@ -340,25 +340,41 @@ void CaseWheel::render(SDL_Renderer* r, TTF_Font* font) {
         SDL_Rect box{kCenterX - 280, kStripY + kCardH / 2 - 44, 560, 88};
         fill_rounded_rect(r, box, 14, kCard);
         draw_rounded_rect(r, box, 14, 1, kBandBorder);
-        if (font) {
+        // Tạo texture chữ một lần (trước đây tạo + hủy ở mỗi khung hình).
+        if (!empty_tex_ && font) {
             if (SDL_Surface* s = TTF_RenderUTF8_Blended(font, "Folder này chưa có game", kText)) {
-                SDL_Texture* t = SDL_CreateTextureFromSurface(r, s);
-                SDL_Rect dst{kCenterX - s->w / 2, box.y + (box.h - s->h) / 2, s->w, s->h};
+                empty_tex_ = SDL_CreateTextureFromSurface(r, s);
                 SDL_FreeSurface(s);
-                if (t) {
-                    SDL_RenderCopy(r, t, nullptr, &dst);
-                    SDL_DestroyTexture(t);
-                }
             }
         }
+        if (empty_tex_) {
+            int w = 0, h = 0;
+            SDL_QueryTexture(empty_tex_, nullptr, nullptr, &w, &h);
+            SDL_Rect dst{kCenterX - w / 2, box.y + (box.h - h) / 2, w, h};
+            SDL_RenderCopy(r, empty_tex_, nullptr, &dst);
+        }
         return;
+    }
+
+    // Nạp icon: giải mã JPEG tốn vài ms, nên khi đang quay chỉ nạp 1 icon thẻ đang hiện mỗi khung,
+    // cộng 1 icon của các thẻ quanh vị trí dừng (target_ ± 4) để lúc dải chậm lại thẻ đã có hình.
+    int loads_left = state_ == State::Spinning ? 1 : kMaxTextureLoadsPerFrame;
+    if (state_ == State::Spinning) {
+        const long lo = std::max(0L, static_cast<long>(target_) - 4);
+        const long hi = std::min(static_cast<long>(strip_.size()) - 1, static_cast<long>(target_) + 4);
+        for (long i = lo; i <= hi; ++i) {
+            GameEntry* g = items_[static_cast<size_t>(strip_[static_cast<size_t>(i)])];
+            if (!g->icon && !g->icon_failed) {
+                games_ensure_texture(r, *g, kIconSize);
+                break;
+            }
+        }
     }
 
     // Chỉ vẽ thẻ nằm trong màn hình.
     const long first = std::max(0L, static_cast<long>(std::floor((offset_ - kCenterX) / kPitch)) - 1);
     const long last = std::min(static_cast<long>(strip_.size()) - 1,
                                static_cast<long>(std::ceil((offset_ + kCenterX) / kPitch)) + 1);
-    int loads = 0;
     for (long i = first; i <= last; ++i) {
         GameEntry* g = items_[static_cast<size_t>(strip_[static_cast<size_t>(i)])];
         const int x = static_cast<int>(std::lround(kCenterX + i * kPitch - offset_));
@@ -381,8 +397,8 @@ void CaseWheel::render(SDL_Renderer* r, TTF_Font* font) {
         SDL_Rect well{x + (kCardW - kIconSize) / 2 - 4, kStripY + 14, kIconSize + 8, kIconSize + 8};
         fill_rounded_rect(r, well, 10, kIconWell);
         SDL_Rect icon{well.x + 4, well.y + 4, kIconSize, kIconSize};
-        if (!g->icon && loads < kMaxTextureLoadsPerFrame) {
-            ++loads;
+        if (!g->icon && !g->icon_failed && loads_left > 0) {
+            --loads_left;
             games_ensure_texture(r, *g, kIconSize);
         }
         if (g->icon) {
@@ -469,4 +485,8 @@ void CaseWheel::clear_name_cache() {
         if (kv.second) SDL_DestroyTexture(kv.second);
     }
     name_cache_.clear();
+    if (empty_tex_) {
+        SDL_DestroyTexture(empty_tex_);
+        empty_tex_ = nullptr;
+    }
 }

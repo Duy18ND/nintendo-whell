@@ -163,9 +163,65 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
 - JSON (task 3): kho devkitPro có `switch-libjson-c` 0.16. Không có nlohmann/cJSON. Cấu trúc dữ liệu
   đơn giản nên tự viết parser tối giản cũng được; nếu dùng libjson-c thì thêm vào Makefile.
 
+### Task 6 (review cuối, 2026-12-07)
+Đọc lại toàn bộ code như người ngoài. Đối chiếu lại với header trong `C:\devkitPro`: libnx 4.12.0,
+SDL 2.28.5, SDL_ttf 2.22.0. Thứ tự tham số và kiểu của mọi hàm đang dùng đều khớp
+(`nsListApplicationContentMetaStatus`, `ncmContentMetaDatabaseListApplication`, `hidInitializeVibrationDevices`,
+`swkbdShow`, `appletRequestLaunchApplication`, `TTF_SetFontWrappedAlign`, `SDL_SoftStretchLinear` cần 2 surface
+cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy lỗi crash hay rò rỉ thật sự.
+
+**Lỗi mức trung bình (đã sửa):**
+- [x] **Icon lỗi bị thử lại ở mỗi khung hình.** Game có icon không giải mã được (cache thiếu icon, JPEG hỏng,
+      `IMG_Init` lỗi) làm `games_ensure_texture` mở file trên SD và giải mã lại 60 lần/giây cho mỗi thẻ đang hiện.
+      Dải sẽ giật khi quay. Sửa: thêm `bool icon_failed` vào `GameEntry`. Lần lỗi đầu đặt cờ; `games_refresh`
+      tạo entry mới nên bấm `X` là thử lại. **Đổi interface**: thêm một trường vào `GameEntry` (không đổi hàm nào).
+      Lý do: không có trường này thì không có chỗ nào nhớ trạng thái lỗi theo từng game. ARCHITECTURE.md đã cập nhật.
+- [x] **VRAM icon tăng dần không giới hạn.** Texture icon (128x128 RGBA = 64 KB) chỉ được giải phóng khi quét lại
+      mà game đổi version, hoặc khi thoát app. Lần lượt mở nhiều folder, hoặc cuộn hết màn Assign, sẽ giữ icon của
+      mọi game: 300 game ~ 19 MB. Điều này đáng lo ở applet mode. Sửa: `reload_wheel_items` chỉ giữ icon của game
+      trong folder đang quay. Rời màn Assign bằng `B` cũng gọi hàm này. Icon khác nạp lại từ cache SD khi cần.
+- [x] **Giật khi quay folder lớn.** Trước đây mỗi khung nạp tối đa 3 icon JPEG, kể cả lúc dải chạy nhanh.
+      Sửa: khi đang quay chỉ nạp 1 icon thẻ đang hiện mỗi khung, cộng 1 icon trong nhóm `target ± 4`.
+      Nhờ vậy khi dải chậm lại thì các thẻ quanh vị trí dừng đã có hình.
+- [x] **Tạo/hủy texture chữ ở mỗi khung hình.** Banner lỗi mở game nhiều dòng ở màn Result, và chữ
+      "Folder này chưa có game" trong `CaseWheel::render`, tạo rồi hủy texture 60 lần/giây. Không rò rỉ,
+      nhưng tốn CPU/GPU và gây phân mảnh bộ nhớ. Sửa: cache lại (`g_ui.error_tex`, `CaseWheel::empty_tex_`) và
+      giải phóng chúng trước khi hủy renderer.
+
+**Lỗi nhẹ (đã sửa):**
+- [x] `games_init` rò rỉ `g_control` (~144 KB) khi `nsInitialize` lỗi, vì khi đó `games_exit` không được gọi.
+- [x] `.gitignore` thêm `assets/bg_raw/`: 40 MB ảnh PNG gốc chưa được track, rất dễ bị commit nhầm.
+
+**Đã kiểm tra, không có lỗi:**
+- Thứ tự thoát app: cache winner/lỗi -> texture tên của dải (`set_items({})`) -> `text_cache_` -> icon game ->
+  `TTF_CloseFont` (mọi cỡ chữ) -> `romfsExit` (sau khi đã đóng font mở từ romfs) -> `plExit` -> renderer -> window
+  -> rung -> âm thanh -> `TTF_Quit`/`IMG_Quit`/`SDL_Quit` -> `ns`/`ncm`. Mọi bước đều kiểm tra null, nên an toàn
+  cả khi `init` lỗi giữa chừng.
+- `text_cache_` có giới hạn 320 mục và bị xóa sau `SDL_RenderPresent`. Cache tên trên dải giới hạn theo số game
+  trong folder (dải tối đa 110 thẻ) và bị xóa ở mỗi lần `set_items`.
+- Tính năng nền ảnh đổi bằng L/R **chưa có trong C++**: mới có ở `docs/ui-preview.html`. Khi port phải giữ
+  tối đa 2 texture nền (cũ + mới để crossfade), hủy texture cũ sau khi crossfade xong, và nạp 1280x720 từ romfs
+  (mỗi texture ~3,5 MB VRAM).
+- **Dung lượng**: `wheel.nro` ~10,4 MB. Phần code là text+data+bss ~9,3 MB, chủ yếu do link tĩnh SDL2.
+  romfs 1,3 MB, gồm font 280 KB và 6 ảnh nền JPEG 1280x720 (130-210 KB mỗi ảnh). romfs được đọc từ file khi cần,
+  không nạp hết vào RAM. Không có ảnh nặng lạc trong romfs: ảnh PNG gốc nằm ở `assets/bg_raw/`, ngoài romfs.
+  Icon `wheel.jpg` 256x256 đúng chuẩn NRO.
+- Edge case:
+  - 0 game: màn chính báo "Không tìm thấy game nào". Folder rỗng: dải hiện thông báo, `A` không quay.
+  - 1 game: dải lặp game đó, winner luôn là nó.
+  - Từ 3 game trở lên (n*40 > 110): mỗi thẻ là một game ngẫu nhiên, dải dài 110 thẻ.
+  - `folders.json` hỏng: dùng store rỗng, báo trên header, bản hỏng đổi tên thành `.bak` ở lần ghi đầu.
+  - Icon null: vẽ ô giữ chỗ.
+  - Bấm phím khi đang quay: chỉ `+` có tác dụng. Thoát giữa chừng vẫn dừng rung và đóng âm thanh.
+  - Rút thẻ ở màn Result: `launcher_launch` kiểm tra lại, trả `NotInstalled`, và chỉ quét lại khi bấm `B`,
+    nên con trỏ winner không bị hỏng.
+  - Mở game thất bại: hiện banner lỗi, vẫn ở màn Result, `A` thử lại được.
+
 ## Việc cần làm
 - [x] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
-- [ ] Task 6: review cuối
+- [x] Task 6: review cuối (chi tiết ở mục Task 6 phía trên)
+- [ ] Port giao diện mới từ `docs/ui-preview.html` sang C++ (chờ người dùng duyệt)
+- [ ] Test trên máy thật theo TESTING.md
 
 ## Rủi ro / chưa xác minh
 Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Phần "chưa xác minh" là **hành vi trên máy thật**.
@@ -181,6 +237,8 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Ngôn ngữ tên | `nsGetApplicationDesiredLanguage`, dự phòng `nacpGetLanguageEntry` | Header OK | |
 | Font | `romfsInit()` + `TTF_OpenFont("romfs:/fonts/BeVietnamPro-*.ttf")` (dự phòng `plGetSharedFontByType`) | Header OK, đã đóng gói vào `.nro` | TODO(verify): kiểm tra hiển thị thực tế cầm tay 720p & docked 1080p; lưu ý Be Vietnam Pro không có glyph CJK |
 | Rung | `hidInitializeVibrationDevices` / `hidSendVibrationValues` | **TODO(verify)** | Cảm giác của biên độ/tần số trên Joy-Con và Pro; rung có bị kẹt nếu bấm HOME đúng lúc đang rung không |
+| VRAM ở applet mode | icon 64 KB/game (chỉ folder đang quay), tên thẻ ≤110 texture, `text_cache_` ≤320 | **TODO(verify)** | Đo bộ nhớ thật khi mở folder 200+ game ở applet mode (Album). Code đã giới hạn ở task 6, nhưng chưa đo trên máy |
+| Tốc độ giải mã icon | `IMG_Load_RW` + `SDL_SoftStretchLinear` | **TODO(verify)** | Mỗi icon mất bao nhiêu ms trên máy; khi quay đã giới hạn 1+1 icon/khung |
 | Bàn phím ảo | `swkbdCreate` / `swkbdShow` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo được folder |
 | Mở game | `appletRequestLaunchApplication` | Header OK, giống Sphaira | **TODO(verify)**: (a) app có bị hệ thống đóng ngay sau khi gửi lệnh ở cả 2 chế độ không; (b) applet mode khi đang có game khác tạm dừng: lỗi, hỏi đóng game, hay mở luôn; (c) title takeover khi game trúng chính là game đang bị chiếm |
 | Kiểm tra game tạm dừng | `pmdmntInitialize` / `pmdmntGetApplicationProcessId` | Header OK, giống Sphaira | Dùng để tắt âm thanh ở applet mode |

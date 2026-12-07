@@ -40,4 +40,5 @@ private:
     long last_card_ = 0;         // thẻ đang nằm dưới vạch ở khung trước (để phát tiếng tách)
     SDL_Color folder_color_{0, 212, 255, 255};
     std::unordered_map<u64, SDL_Texture*> name_cache_;
+    SDL_Texture* empty_tex_ = nullptr;   // chữ "Folder này chưa có game" (tạo 1 lần, giải phóng cùng name_cache_)
 };
