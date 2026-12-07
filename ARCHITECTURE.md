@@ -44,6 +44,7 @@ bool games_init();
 void games_exit();
 // Quét lại, trả về chỉ game đang cài thật sự. Ghi giữ texture cũ nếu title_id + version không đổi.
 bool games_refresh(std::vector<GameEntry>& games);
+bool games_is_launchable(u64 title_id);   // thêm ở task 4: kiểm tra lại ngay lúc mở game
 bool games_ensure_texture(SDL_Renderer* r, GameEntry& g, int size /*128*/);
 void games_free_textures(std::vector<GameEntry>& games);
 ```
@@ -83,8 +84,9 @@ Thiết kế: dải = danh sách lặp 30-60 lần (giới hạn 60-110 thẻ, x
 enum class LaunchResult { Ok, NotInstalled, Unsupported, Failed };
 LaunchResult launcher_launch(u64 title_id);
 const char* launcher_error_text(LaunchResult r);
+bool launcher_is_applet_with_suspended_app();  // thêm ở task 4: tắt âm thanh khi true
 ```
-Không treo khi thất bại: trả mã lỗi để UI hiện thông báo.
+Không treo khi thất bại: trả mã lỗi để UI hiện thông báo. Ok = hệ thống đã nhận lệnh (`appletRequestLaunchApplication`); app không tự thoát, hệ thống tự đóng app rồi mở game.
 
 ## 4. Khởi tạo / giải phóng (main.cpp)
 `socketInitializeDefault()` + `nxlinkStdio()` (chỉ phục vụ log), `romfsInit()` nếu dùng font trong romfs. Trong `App::init()`: `padConfigureInput` + `padInitializeDefault` (nhập liệu bằng libnx pad, không dùng SDL joystick; lý do xem STATUS.md), SDL_Init (video), IMG_Init (JPG), TTF_Init, `plInitialize` (font hệ thống), `nsInitialize()` (qua games_init). Giải phóng theo thứ tự ngược lại.

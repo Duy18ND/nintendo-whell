@@ -22,5 +22,9 @@ void games_exit();
 // TODO(verify): hàm lọc game archived trong ns.h (xem STATUS.md).
 bool games_refresh(std::vector<GameEntry>& games);
 
+// Kiểm tra lại một game ngay lúc gọi (đọc lại trạng thái thẻ): còn cài thật sự / thẻ còn cắm.
+// Dùng bởi launcher trước khi mở game. Thêm ở task 4 (xem STATUS.md).
+bool games_is_launchable(u64 title_id);
+
 bool games_ensure_texture(SDL_Renderer* r, GameEntry& g, int size /* 128 */);
 void games_free_textures(std::vector<GameEntry>& games);

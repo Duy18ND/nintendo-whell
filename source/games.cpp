@@ -337,6 +337,12 @@ bool games_refresh(std::vector<GameEntry>& games) {
     return true;
 }
 
+bool games_is_launchable(u64 title_id) {
+    if (!g_ns_ready) return false;
+    u32 version = 0;
+    return query_installed(title_id, gamecard_ids(), version);
+}
+
 bool games_ensure_texture(SDL_Renderer* r, GameEntry& g, int size) {
     if (g.icon) return true;
     if (!r || size <= 0) return false;

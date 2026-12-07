@@ -69,7 +69,10 @@ private:
     // Wheel / Result
     std::string current_folder_;
     bool spin_active_ = false;     // đã bấm quay, chưa chuyển sang Result
-    std::string result_error_;     // lỗi mở game hiện ở màn Result
+    std::string result_error_;     // lỗi / trạng thái mở game hiện ở màn Result
+    bool launching_ = false;       // đã gửi lệnh mở game, đang chờ hệ thống đóng app
+    Uint64 launch_started_ms_ = 0;
+    bool needs_refresh_ = false;   // game trúng không còn chơi được: quét lại khi rời màn Result
 
     // Assign
     std::unordered_map<u64, std::string> folder_of_;  // title ID -> folder hiện tại

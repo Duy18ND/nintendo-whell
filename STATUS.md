@@ -1,6 +1,6 @@
 # STATUS
 
-Cập nhật lần cuối: task 3 (folder). Chưa test trên máy thật.
+Cập nhật lần cuối: task 4 (mở game, Opus 5.5). Chưa test trên máy thật.
 Cách chia task và model: xem AGENT-PROMPTS.md.
 
 ## Cách build
@@ -96,6 +96,30 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
       Tay cầm đang dùng chọn mỗi khung hình bằng `padIsHandheld` / `padGetStyleSet`.
       Joy-Con cầm đơn (1 handle) chưa hỗ trợ. Lỗi khởi tạo thì app vẫn chạy, chỉ không rung.
 
+### Task 4 (mở game, Opus 5.5)
+- [x] `launcher_launch`: (1) kiểm tra lại game còn chơi được ngay lúc bấm (`games_is_launchable`: archived,
+      thẻ đã rút) -> `NotInstalled`; (2) kiểm tra loại applet -> `Unsupported`; (3)
+      `appletRequestLaunchApplication(title_id, nullptr)` -> lỗi thì `Failed` (log module/desc qua nxlink).
+      Giống hệt Sphaira `ui/menus/game_menu.cpp` LaunchEntry.
+- [x] **Applet mode và title takeover** (theo header applet.h: "Only available with AppletType_*Application,
+      or AppletType_LibraryApplet on [5.0.0+]"):
+      - Title takeover (giữ R khi mở game -> hbmenu): app là Application -> mở được.
+      - Applet mode (Album -> hbmenu): app là LibraryApplet -> mở được từ firmware 5.0.0.
+      - Loại khác -> `Unsupported`, thông báo hướng dẫn mở bằng title takeover.
+- [x] **Sau khi gửi lệnh thành công app KHÔNG tự thoát** (Sphaira cũng không): hệ thống tự đóng app rồi mở game.
+      Tự thoát ở title takeover sẽ quay về hbloader/hbmenu, có thể tranh chấp với lệnh mở game. UI hiện
+      "Đang mở game...", khóa nút; sau 8 giây mà app vẫn chạy thì gợi ý bấm HOME, cho `B` quay lại.
+      Dừng rung trước khi gửi lệnh.
+- [x] `NotInstalled` ở màn Result: không quét lại ngay (sẽ xóa winner đang hiển thị), quét khi bấm `B`.
+- [x] **Sửa rủi ro fatal âm thanh**: SDL2 của devkitPro phát âm thanh qua audren (đã kiểm tra bằng `nm` trên
+      `libSDL2.a`). Sphaira issue #92: audren ở applet mode khi có game tạm dừng gây fatal. Nay không gọi
+      `sound_init` trong trường hợp đó (`launcher_is_applet_with_suspended_app`: applet type khác Application
+      và `pmdmntGetApplicationProcessId` thành công, giống Sphaira `IsAppletWithSuspendedApp`).
+- [x] **Thêm interface (không đổi cái cũ)**: `games_is_launchable(u64)` trong games.h (launcher cần kiểm tra
+      lại bằng đúng logic lọc của games.cpp, không chép lại code thẻ/ncm); `launcher_is_applet_with_suspended_app()`
+      trong launcher.h (UI cần để quyết định bật âm thanh). ARCHITECTURE.md đã thêm hai hàm này.
+- [x] Thông báo lỗi tiếng Việt có dấu, có hướng dẫn cách xử lý cho từng mã.
+
 ## Lệch giữa tài liệu và code (đã biết)
 - **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
   Lý do: hằng số nút có trong header libnx (`HidNpadButton_*`), còn số nút SDL trên Switch chỉ có
@@ -116,7 +140,6 @@ Cách chia task và model: xem AGENT-PROMPTS.md.
   đơn giản nên tự viết parser tối giản cũng được; nếu dùng libjson-c thì thêm vào Makefile.
 
 ## Việc cần làm
-- [ ] Task 4: launcher.cpp
 - [ ] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
 - [ ] Task 6: review cuối
 
@@ -135,7 +158,8 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Font | `plInitialize(PlServiceType_User)` + `plGetSharedFontByType(Standard)` | **TODO(verify)** | Font hệ thống có thể thiếu dấu tiếng Việt (chữ "Làm mới", "Đang quét"). Task 5 thay bằng font romfs |
 | Rung | `hidInitializeVibrationDevices` / `hidSendVibrationValues` | **TODO(verify)** | Cảm giác của biên độ/tần số trên Joy-Con và Pro; rung có bị kẹt nếu bấm HOME đúng lúc đang rung không |
 | Bàn phím ảo | `swkbdCreate` / `swkbdShow` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo được folder |
-| Mở game | Chưa biết hàm | **Thấp** | Task 4: đọc Sphaira và nx-hbmenu |
+| Mở game | `appletRequestLaunchApplication` | Header OK, giống Sphaira | **TODO(verify)**: (a) app có bị hệ thống đóng ngay sau khi gửi lệnh ở cả 2 chế độ không; (b) applet mode khi đang có game khác tạm dừng: lỗi, hỏi đóng game, hay mở luôn; (c) title takeover khi game trúng chính là game đang bị chiếm |
+| Kiểm tra game tạm dừng | `pmdmntInitialize` / `pmdmntGetApplicationProcessId` | Header OK, giống Sphaira | Dùng để tắt âm thanh ở applet mode |
 | Số ngẫu nhiên | `randomGet64` | Header OK, đã dùng | `switch/kernel/random.h` |
 | Âm thanh | SDL2 audio (`SDL_OpenAudioDevice`, `SDL_QueueAudio`) | **TODO(verify)** | Độ trễ tiếng tách so với hình, âm lượng trên loa máy/TV. Có cần `SDL_HINT_AUDIO_*` riêng cho Switch không |
 | Vẽ tam giác | `SDL_RenderGeometry` (SDL 2.0.18+) | TODO(verify) | Driver render Switch có hỗ trợ không; nếu không thì chỉ mất 2 tam giác ở vạch |
@@ -162,5 +186,13 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 6. Folder rỗng -> `A`: màn quay hiện "Folder này chưa có game".
 7. `-` hai lần để xóa folder.
 
+## Cách test task 4
+1. Title takeover (giữ R khi mở một game -> hbmenu -> wheel.nro): quay, `A` mở game -> game trúng mở ra.
+2. Applet mode (Album -> hbmenu) khi KHÔNG có game nào đang mở: như trên.
+3. Applet mode khi CÓ game đang tạm dừng: app hiện "Tắt âm thanh vì đang có game tạm dừng", không crash.
+   Bấm mở game: ghi lại hệ thống làm gì (lỗi / hỏi đóng game / mở luôn) và mã lỗi trong log nxlink.
+4. Game thẻ: quay trúng game thẻ, rút thẻ, bấm `A` -> báo "Game không còn chơi được", `B` -> danh sách quét lại.
+5. Nếu sau 8 giây game chưa mở: ghi lại log `[launcher]` gửi cho agent.
+
 ## Câu hỏi mở cho người dùng
-- Khi game mở thất bại, app nên thoát hay quay lại màn hình quay? (mặc định: quay lại và hiện thông báo)
+- (Đã chốt mặc định) Mở game thất bại: ở lại màn Result, hiện lỗi + hướng dẫn, `B` quay lại màn quay.

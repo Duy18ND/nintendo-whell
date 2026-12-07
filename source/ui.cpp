@@ -26,6 +26,7 @@ constexpr int kFontSize = 22;
 constexpr int kHeaderH = 64;
 constexpr int kFooterH = 50;
 constexpr size_t kTextCacheMax = 300;
+constexpr Uint64 kLaunchWaitMs = 8000;  // chờ hệ thống mở game trước khi gợi ý cách khác
 
 constexpr SDL_Color kBg{12, 16, 24, 255};
 constexpr SDL_Color kWhite{235, 238, 245, 255};
@@ -69,7 +70,12 @@ bool App::init() {
     if ((IMG_Init(IMG_INIT_JPG) & IMG_INIT_JPG) == 0) {
         std::printf("[ui] IMG_Init JPG loi: %s\n", IMG_GetError());
     }
-    if (!sound_init()) std::printf("[ui] khong co am thanh, van chay tiep\n");
+    // Applet mode + có game tạm dừng: audren (SDL audio dùng audren) có thể gây fatal. Sphaira issue #92.
+    if (launcher_is_applet_with_suspended_app()) {
+        status_ = "Tắt âm thanh vì đang có game tạm dừng";
+    } else if (!sound_init()) {
+        std::printf("[ui] khong co am thanh, van chay tiep\n");
+    }
     if (TTF_Init() < 0) {
         std::printf("[ui] TTF_Init loi: %s\n", TTF_GetError());
         return false;
@@ -261,6 +267,15 @@ void App::handle_input() {
         return;
     }
     if (spin_active_) return;  // đang quay: khóa mọi nút (trừ +)
+    if (launching_) {
+        // Đã gửi lệnh mở game: khóa nút. Sau kLaunchWaitMs mà app vẫn chạy thì cho B quay lại.
+        if (SDL_GetTicks64() - launch_started_ms_ >= kLaunchWaitMs && (down & HidNpadButton_B)) {
+            launching_ = false;
+            result_error_.clear();
+            screen_ = Screen::Wheel;
+        }
+        return;
+    }
 
     if ((down & HidNpadButton_X) && screen_ != Screen::Result) {
         refresh_games();
@@ -320,13 +335,26 @@ void App::input_wheel(u64 down) {
 void App::input_result(u64 down) {
     if (down & HidNpadButton_A) {
         if (GameEntry* g = wheel_.winner()) {
+            rumble_exit();  // không để tay cầm rung dở khi hệ thống chuyển sang game
             const LaunchResult lr = launcher_launch(g->title_id);
-            if (lr == LaunchResult::Ok) running_ = false;  // TODO(task 4): xác nhận hành vi sau khi launch
-            else result_error_ = launcher_error_text(lr);
+            result_error_ = launcher_error_text(lr);
+            if (lr == LaunchResult::Ok) {
+                // Không tự thoát (giống Sphaira): hệ thống sẽ đóng app rồi mở game.
+                // Thoát tự ý ở title takeover sẽ quay về hbloader/hbmenu, có thể tranh chấp với lệnh mở game.
+                launching_ = true;
+                launch_started_ms_ = SDL_GetTicks64();
+            } else if (lr == LaunchResult::NotInstalled) {
+                // Danh sách đã cũ. Không quét ở đây (set_items sẽ xóa winner đang hiển thị): quét khi bấm B.
+                needs_refresh_ = true;
+            }
         }
     } else if (down & HidNpadButton_B) {
         result_error_.clear();
         screen_ = Screen::Wheel;
+        if (needs_refresh_) {
+            needs_refresh_ = false;
+            refresh_games();
+        }
     }
 }
 
@@ -505,9 +533,18 @@ void App::render_result() {
             }
         }
     }
-    if (!result_error_.empty()) draw_text(result_error_, 40, card.y + ch + 90, kError);
+    if (!result_error_.empty()) draw_text(result_error_, 40, card.y + ch + 90, launching_ ? kAccent : kError, 1200);
 
-    draw_footer("A Mở game    B Quay lại    + Thoát");
+    if (launching_) {
+        const bool waited = SDL_GetTicks64() - launch_started_ms_ >= kLaunchWaitMs;
+        if (waited) {
+            draw_text("Game chưa mở? Bấm HOME rồi mở game từ màn hình chính, hoặc B để quay lại.", 40,
+                      card.y + ch + 130, kDim);
+        }
+        draw_footer(waited ? "B Quay lại    + Thoát" : "Đang mở game...");
+    } else {
+        draw_footer("A Mở game    B Quay lại    + Thoát");
+    }
 }
 
 void App::render_assign() {
