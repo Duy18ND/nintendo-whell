@@ -1,4 +1,5 @@
 #pragma once
+#include "backdrop.h"
 #include "games.h"
 #include "folders.h"
 #include "wheel.h"
@@ -50,6 +51,7 @@ private:
     std::vector<GameEntry> games_;
     FolderStore store_;
     CaseWheel wheel_;
+    Backdrop backdrop_;     // ảnh nền romfs (L/R đổi), vignette, hạt ambient
     bool running_ = true;
 
     PadState pad_{};

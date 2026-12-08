@@ -30,13 +30,18 @@ constexpr size_t kTextCacheMax = 320;
 constexpr Uint64 kLaunchWaitMs = 8000;  // chờ hệ thống mở game trước khi gợi ý cách khác
 constexpr double kScreenFadeSec = 0.16;  // chuyển cảnh nhanh <= 200ms
 constexpr double kResultPopSec = 0.18;
+// Danh sách folder đặt giữa màn hình, rộng 640 px (hai bên để lộ nhân vật của ảnh nền).
+constexpr int kListW = 640;
+constexpr int kListX = (kScreenW - kListW) / 2;
 
-// Bảng màu nền tối xanh đen + 1 màu nhấn Cyan (#00D4FF)
+// Bảng màu nền tối xanh đen + 1 màu nhấn Cyan (#00D4FF).
+// Header/footer, panel và hàng là kính tối trong mờ (alpha ~195-225) đặt trên ảnh nền (backdrop.cpp).
 constexpr SDL_Color kBg{10, 15, 26, 255};
-constexpr SDL_Color kBarBg{13, 20, 36, 255};
-constexpr SDL_Color kPanelBg{15, 23, 39, 255};
-constexpr SDL_Color kRowBg{19, 28, 46, 255};
-constexpr SDL_Color kRowSelBg{25, 39, 64, 255};
+constexpr SDL_Color kBarBg{13, 20, 36, 205};
+constexpr SDL_Color kPanelBg{15, 23, 39, 212};
+constexpr SDL_Color kRowBg{19, 28, 46, 200};
+constexpr SDL_Color kRowSelBg{25, 39, 64, 225};
+constexpr SDL_Color kChipBg{12, 19, 32, 205};
 constexpr SDL_Color kBorder{34, 48, 76, 255};
 constexpr SDL_Color kBorderSoft{28, 40, 64, 255};
 constexpr SDL_Color kWhite{242, 246, 252, 255};
@@ -76,7 +81,6 @@ struct HintItem {
     const char* key;
     const char* label;
     bool primary = false;
-    bool wide = false;
 };
 
 // Trạng thái thuần giao diện (font romfs nhiều cỡ, chuyển cảnh nhẹ, cache tên game trúng).
@@ -184,7 +188,7 @@ bool file_exists(const char* path) {
 
 void draw_scrollbar(SDL_Renderer* r, int x, int y, int h, int first, int visible, int total) {
     if (total <= visible || h <= 20) return;
-    fill_rounded_rect(r, {x, y, 6, h}, 3, {24, 34, 54, 255});
+    fill_rounded_rect(r, {x, y, 6, h}, 3, {24, 34, 54, 200});
     const int thumb_h = std::max(32, h * visible / total);
     const int max_first = std::max(1, total - visible);
     const int thumb_y = y + (h - thumb_h) * first / max_first;
@@ -266,9 +270,9 @@ void render_footer_items(SDL_Renderer* renderer,
                          const std::vector<HintItem>& items,
                          const char* right_note = nullptr) {
     SDL_Rect bar{0, kScreenH - kFooterH, kScreenW, kFooterH};
-    SDL_SetRenderDrawColor(renderer, kBarBg.r, kBarBg.g, kBarBg.b, 255);
+    SDL_SetRenderDrawColor(renderer, kBarBg.r, kBarBg.g, kBarBg.b, kBarBg.a);
     SDL_RenderFillRect(renderer, &bar);
-    SDL_SetRenderDrawColor(renderer, kBorder.r, kBorder.g, kBorder.b, 255);
+    SDL_SetRenderDrawColor(renderer, kBorder.r, kBorder.g, kBorder.b, 200);
     SDL_Rect sep{0, bar.y, kScreenW, 1};
     SDL_RenderFillRect(renderer, &sep);
 
@@ -276,14 +280,14 @@ void render_footer_items(SDL_Renderer* renderer,
     int x = 36;
     for (size_t i = 0; i < items.size(); ++i) {
         const HintItem& it = items[i];
-        const int bw = it.wide ? 42 : 26;
+        int kw = 0, kh = 0;
+        SDL_Texture* kt = cached_text(renderer, cache, FontRole::Badge, it.key, kAccentDark, kw, kh);
         const int bh = 26;
+        const int bw = std::max(bh, kw + 16);  // nút tròn cho 1 ký tự, dạng viên thuốc cho "L/R", "ZL/ZR"
         SDL_Rect badge{x, mid_y - bh / 2, bw, bh};
         const SDL_Color bg = it.primary ? kAccent : SDL_Color{216, 226, 240, 255};
         fill_rounded_rect(renderer, badge, bh / 2, bg);
-
-        int kw = 0, kh = 0;
-        if (SDL_Texture* kt = cached_text(renderer, cache, FontRole::Badge, it.key, kAccentDark, kw, kh)) {
+        if (kt) {
             SDL_Rect kdst{badge.x + (badge.w - kw) / 2, badge.y + (badge.h - kh) / 2 - 1, kw, kh};
             SDL_RenderCopy(renderer, kt, nullptr, &kdst);
         }
@@ -417,6 +421,8 @@ bool App::init() {
         std::printf("[ui] khong nap duoc font\n");
         return false;
     }
+    // Ảnh nền romfs:/backgrounds (cần romfsInit + IMG_Init). Lỗi thì dùng nền màu đặc, app vẫn chạy.
+    backdrop_.init(renderer_);
 
     if (!folders_load(store_) && file_exists("sdmc:/switch/wheel/folders.json")) {
         status_ = "folders.json bị hỏng: dùng danh sách trống (bản cũ lưu thành .bak khi ghi)";
@@ -451,6 +457,7 @@ void App::shutdown() {
     wheel_.set_items({});  // giải phóng texture tên của dải trước khi hủy renderer
     clear_text_cache();
     games_free_textures(games_);
+    backdrop_.shutdown();  // texture nền + vignette, trước SDL_DestroyRenderer
     font_ = nullptr;  // trỏ tới g_ui.font_regular, giải phóng chung qua close_fonts()
     g_ui.close_fonts();
     if (g_ui.romfs_ready) {
@@ -491,8 +498,7 @@ void App::refresh_games() {
 
     // Quét lần đầu có thể lâu (đọc control data từng game): vẽ khung thông báo gọn ở giữa.
     if (renderer_ && font_) {
-        SDL_SetRenderDrawColor(renderer_, kBg.r, kBg.g, kBg.b, 255);
-        SDL_RenderClear(renderer_);
+        backdrop_.render(renderer_);
         SDL_Rect box{(kScreenW - 460) / 2, (kScreenH - 120) / 2, 460, 120};
         fill_rounded_rect(renderer_, box, 16, kPanelBg);
         draw_rounded_rect(renderer_, box, 16, 1, kAccent);
@@ -630,6 +636,10 @@ void App::handle_input() {
 }
 
 void App::input_folder_select(u64 down) {
+    // L/R (và ZL/ZR) đổi ảnh nền, lưu vào theme.txt.
+    if (down & (HidNpadButton_L | HidNpadButton_ZL)) backdrop_.cycle(-1);
+    if (down & (HidNpadButton_R | HidNpadButton_ZR)) backdrop_.cycle(+1);
+
     const int n = static_cast<int>(folder_names_.size());
     if (down & HidNpadButton_AnyDown) {
         folder_sel_ = std::min(folder_sel_ + 1, std::max(n - 1, 0));
@@ -663,6 +673,9 @@ void App::input_folder_select(u64 down) {
 }
 
 void App::input_wheel(u64 down) {
+    // Chỉ tới đây khi dải không quay (handle_input khóa nút lúc spin_active_).
+    if (down & HidNpadButton_ZL) backdrop_.cycle(-1);
+    if (down & HidNpadButton_ZR) backdrop_.cycle(+1);
     if (down & HidNpadButton_A) {
         spin_active_ = wheel_.spin();
     } else if (down & HidNpadButton_B) {
@@ -675,7 +688,7 @@ void App::input_wheel(u64 down) {
 void App::input_result(u64 down) {
     if (down & HidNpadButton_A) {
         if (GameEntry* g = wheel_.winner()) {
-            rumble_exit();  // không để tay cầm rung dở khi hệ thống chuyển sang game
+            rumble_stop();  // không để tay cầm rung dở khi hệ thống chuyển sang game (rung vẫn dùng lại được)
             const LaunchResult lr = launcher_launch(g->title_id);
             result_error_ = launcher_error_text(lr);
             if (lr == LaunchResult::Ok) {
@@ -769,6 +782,7 @@ void App::update(double dt) {
     if (g_ui.transition_t > 0.0) {
         g_ui.transition_t = std::max(0.0, g_ui.transition_t - safe_dt / kScreenFadeSec);
     }
+    backdrop_.update(safe_dt);
     if (screen_ == Screen::Result && g_ui.result_anim_t < 1.0) {
         g_ui.result_anim_t = std::min(1.0, g_ui.result_anim_t + safe_dt / kResultPopSec);
     }
@@ -784,8 +798,7 @@ void App::update(double dt) {
 }
 
 void App::render() {
-    SDL_SetRenderDrawColor(renderer_, kBg.r, kBg.g, kBg.b, 255);
-    SDL_RenderClear(renderer_);
+    backdrop_.render(renderer_);  // ảnh nền (hoặc màu đặc nếu nạp lỗi) + vignette + hạt
     switch (screen_) {
     case Screen::FolderSelect: render_folder_select(); break;
     case Screen::Wheel: render_wheel(); break;
@@ -820,16 +833,22 @@ void App::render_folder_select() {
                                    : "Bấm Y để tạo folder và gán game vào vòng quay",
                     kScreenW / 2, box.y + 82, kDim, 560, true);
     } else {
-        // Tiêu đề phụ gọn trên danh sách
-        render_text(renderer_, text_cache_, FontRole::Hint, "CHỌN FOLDER ĐỂ QUAY",
-                    260, kHeaderH + 18, kDim, 400);
-
         constexpr int kRowH = 74;
-        constexpr int kTop = kHeaderH + 52;
+        constexpr int kTop = kHeaderH + 56;
         const int bottom_limit = pending_delete_.empty() ? (kScreenH - kFooterH - 16) : (kScreenH - kFooterH - 64);
         const int rows = std::max(1, (bottom_limit - kTop) / kRowH);
         const int n = static_cast<int>(folder_names_.size());
         const int first = first_visible(folder_sel_, n, rows);
+        const int shown = std::min(n - first, rows);
+
+        // Tấm kính tối sau tiêu đề + danh sách (vừa khít số hàng đang hiện), hai bên để lộ ảnh nền.
+        SDL_Rect panel{kListX - 34, kHeaderH + 12, kListW + 68, kTop + shown * kRowH - 2 - (kHeaderH + 12)};
+        fill_rounded_rect(renderer_, panel, 18, {kPanelBg.r, kPanelBg.g, kPanelBg.b, 150});
+        draw_rounded_rect(renderer_, panel, 18, 1, {kBorder.r, kBorder.g, kBorder.b, 170});
+
+        // Tiêu đề phụ gọn trên danh sách
+        render_text(renderer_, text_cache_, FontRole::Hint, "CHỌN FOLDER ĐỂ QUAY",
+                    kListX, kHeaderH + 24, kDim, 400);
 
         for (int i = first; i < std::min(n, first + rows); ++i) {
             const int y = kTop + (i - first) * kRowH;
@@ -837,7 +856,7 @@ void App::render_folder_select() {
             const SDL_Color fc = folder_color(folder_names_[i]);
 
             // Mục đang chọn phóng to nhẹ và có viền sáng Cyan
-            SDL_Rect row = sel ? SDL_Rect{244, y - 4, 792, 68} : SDL_Rect{260, y, 760, 60};
+            SDL_Rect row = sel ? SDL_Rect{kListX - 16, y - 4, kListW + 32, 68} : SDL_Rect{kListX, y, kListW, 60};
             const int rad = sel ? 14 : 12;
 
             if (sel) {
@@ -863,7 +882,7 @@ void App::render_folder_select() {
             const int pill_h = 32;
             SDL_Rect pill{row.x + row.w - pill_w - (sel ? 38 : 18), row.y + (row.h - pill_h) / 2, pill_w, pill_h};
             fill_rounded_rect(renderer_, pill, 16,
-                              sel ? SDL_Color{0, 212, 255, 28} : SDL_Color{14, 21, 35, 255});
+                              sel ? SDL_Color{0, 212, 255, 28} : kChipBg);
             draw_rounded_rect(renderer_, pill, 16, 1,
                               sel ? SDL_Color{0, 212, 255, 130} : kBorderSoft);
             render_text(renderer_, text_cache_, FontRole::Hint, buf,
@@ -875,11 +894,11 @@ void App::render_folder_select() {
             }
         }
 
-        draw_scrollbar(renderer_, 1054, kTop, rows * kRowH - 12, first, rows, n);
+        draw_scrollbar(renderer_, kListX + kListW + 22, kTop, rows * kRowH - 12, first, rows, n);
     }
 
     if (!pending_delete_.empty()) {
-        SDL_Rect alert{244, kScreenH - kFooterH - 52, 792, 40};
+        SDL_Rect alert{kListX - 16, kScreenH - kFooterH - 52, kListW + 32, 40};
         fill_rounded_rect(renderer_, alert, 10, kErrorBg);
         draw_rounded_rect(renderer_, alert, 10, 1, kError);
         render_text(renderer_, text_cache_, FontRole::Hint,
@@ -894,6 +913,7 @@ void App::render_folder_select() {
     if (!folder_names_.empty() && folder_names_[folder_sel_] != kUnassigned) {
         hints.push_back({"-", "Xóa folder", false});
     }
+    hints.push_back({"L/R", "Đổi nền", false});
     hints.push_back({"X", "Làm mới", false});
     hints.push_back({"+", "Thoát", false});
     render_footer_items(renderer_, text_cache_, hints);
@@ -956,6 +976,7 @@ void App::render_wheel() {
         render_footer_items(renderer_, text_cache_, {
                                                         {"A", "Quay", true},
                                                         {"B", "Quay lại", false},
+                                                        {"ZL/ZR", "Đổi nền", false},
                                                         {"X", "Làm mới", false},
                                                         {"+", "Thoát", false},
                                                     });
@@ -968,7 +989,7 @@ void App::render_result() {
     const double anim = ease_out_cubic(g_ui.result_anim_t);
 
     // Nền mờ tối phía sau thẻ trúng
-    SDL_SetRenderDrawColor(renderer_, 6, 10, 18, static_cast<Uint8>(std::lround(212.0 * anim)));
+    SDL_SetRenderDrawColor(renderer_, 6, 10, 18, static_cast<Uint8>(std::lround(196.0 * anim)));
     SDL_Rect full{0, 0, kScreenW, kScreenH};
     SDL_RenderFillRect(renderer_, &full);
 
@@ -1118,7 +1139,7 @@ void App::render_assign() {
                       assign_focus_folders_ ? kAccent : kBorder);
 
     // Tiêu đề cột trái & phải
-    SDL_SetRenderDrawColor(renderer_, kBorderSoft.r, kBorderSoft.g, kBorderSoft.b, 255);
+    SDL_SetRenderDrawColor(renderer_, kBorderSoft.r, kBorderSoft.g, kBorderSoft.b, 200);
     SDL_Rect lsep{left_panel.x + 12, kPanelY + kColHeaderH, left_panel.w - 24, 1};
     SDL_Rect rsep{right_panel.x + 12, kPanelY + kColHeaderH, right_panel.w - 24, 1};
     SDL_RenderFillRect(renderer_, &lsep);
@@ -1171,7 +1192,7 @@ void App::render_assign() {
             const std::string fname = it != folder_of_.end() ? it->second : std::string(kUnassigned);
             const SDL_Color fc = folder_color(fname);
             SDL_Rect tag{row.x + row.w - 196, row.y + 12, 186, 30};
-            fill_rounded_rect(renderer_, tag, 15, {12, 19, 32, 255});
+            fill_rounded_rect(renderer_, tag, 15, kChipBg);
             draw_rounded_rect(renderer_, tag, 15, 1, {fc.r, fc.g, fc.b, 120});
             fill_rounded_rect(renderer_, {tag.x + 10, tag.y + 11, 8, 8}, 4, fc);
             render_text(renderer_, text_cache_, FontRole::Hint, fname,
@@ -1204,7 +1225,7 @@ void App::render_assign() {
         const bool is_create = i == on - 1;
 
         SDL_Rect row{right_panel.x + 12, y, right_panel.w - 34, kFolderRowH - 6};
-        SDL_Color bg = sel ? kRowSelBg : (is_create ? SDL_Color{15, 32, 46, 255} : kRowBg);
+        SDL_Color bg = sel ? kRowSelBg : (is_create ? SDL_Color{15, 32, 46, 210} : kRowBg);
         fill_rounded_rect(renderer_, row, 10, bg);
         if (sel) {
             draw_rounded_rect(renderer_, row, 10, active_sel ? 2 : 1, active_sel ? kAccent : kDim);
@@ -1233,7 +1254,7 @@ void App::render_assign() {
     } else {
         render_footer_items(renderer_, text_cache_, {
                                                         {"A", "Chọn folder", true},
-                                                        {"L/R", "Trang", false, true},
+                                                        {"L/R", "Trang", false},
                                                         {"B", "Quay lại", false},
                                                         {"X", "Làm mới", false},
                                                     });
@@ -1245,21 +1266,30 @@ void App::render_assign() {
 
 void App::draw_header(const std::string& title) {
     SDL_Rect bar{0, 0, kScreenW, kHeaderH};
-    SDL_SetRenderDrawColor(renderer_, kBarBg.r, kBarBg.g, kBarBg.b, 255);
+    SDL_SetRenderDrawColor(renderer_, kBarBg.r, kBarBg.g, kBarBg.b, kBarBg.a);
     SDL_RenderFillRect(renderer_, &bar);
-    SDL_SetRenderDrawColor(renderer_, kBorder.r, kBorder.g, kBorder.b, 255);
+    SDL_SetRenderDrawColor(renderer_, kBorder.r, kBorder.g, kBorder.b, 200);
     SDL_Rect sep{0, kHeaderH - 1, kScreenW, 1};
     SDL_RenderFillRect(renderer_, &sep);
 
-    // Thanh nhấn Cyan bên trái tiêu đề
-    fill_rounded_rect(renderer_, {36, 22, 5, 30}, 2, kAccent);
-    render_text(renderer_, text_cache_, FontRole::Title, title, 54, 19, kWhite, 700);
+    // Pill tên ảnh nền ở góc phải (chấm màu nhấn + tên), đổi bằng L/R ở màn chọn folder.
+    int right = kScreenW - 36;
+    const std::string bg_name = truncate_cached(FontRole::Hint, backdrop_.name(), 260);
+    const int bw = text_width(g_ui.font_hint, bg_name);
+    if (bw > 0) {
+        SDL_Rect pill{right - (bw + 46), 20, bw + 46, 34};
+        fill_rounded_rect(renderer_, pill, 17, kChipBg);
+        draw_rounded_rect(renderer_, pill, 17, 1, {kAccent.r, kAccent.g, kAccent.b, 110});
+        fill_rounded_rect(renderer_, {pill.x + 15, pill.y + 12, 10, 10}, 5, kAccent);
+        render_text(renderer_, text_cache_, FontRole::Hint, bg_name, pill.x + 33, pill.y + 6, kTextSoft);
+        right = pill.x - 12;
+    }
 
     if (!status_.empty()) {
-        const std::string& shown = truncate_cached(FontRole::Hint, status_, 430);
+        const std::string& shown = truncate_cached(FontRole::Hint, status_, 330);
         const int sw = text_width(g_ui.font_hint, shown);
-        const int pill_w = std::min(460, sw + 30);
-        SDL_Rect pill{kScreenW - 36 - pill_w, 20, pill_w, 34};
+        const int pill_w = std::min(360, sw + 30);
+        SDL_Rect pill{right - pill_w, 20, pill_w, 34};
         const bool is_warn = status_.find("Lỗi") != std::string::npos ||
                              status_.find("hỏng") != std::string::npos ||
                              status_.find("Không") != std::string::npos;
@@ -1267,7 +1297,12 @@ void App::draw_header(const std::string& title) {
         draw_rounded_rect(renderer_, pill, 17, 1, is_warn ? kError : kBorder);
         render_text(renderer_, text_cache_, FontRole::Hint, shown,
                     pill.x + 15, pill.y + 6, is_warn ? kError : kTextSoft);
+        right = pill.x - 12;
     }
+
+    // Thanh nhấn Cyan bên trái tiêu đề; tiêu đề cắt "..." để không đè lên các pill bên phải.
+    fill_rounded_rect(renderer_, {36, 22, 5, 30}, 2, kAccent);
+    render_text(renderer_, text_cache_, FontRole::Title, title, 54, 19, kWhite, std::max(240, right - 24 - 54));
 }
 
 void App::clear_text_cache() {

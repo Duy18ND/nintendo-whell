@@ -10,6 +10,7 @@ Homebrew launcher (`.nro`) cho Nintendo Switch chạy Atmosphere. Ứng dụng �
 - **Quản lý folder bằng JSON**: tự tạo/xóa folder, gán game vào folder, nhóm ảo **"Chưa phân loại"** cho game mới cài. Game đã xóa bị ẩn khỏi danh sách nhưng vẫn giữ title ID trong JSON để khi cài lại sẽ tự về đúng folder cũ.
 - **Quay case opening mượt mà**: dải thẻ ngang chạy chậm dần 6–8 giây (easing-out), chọn kết quả trước bằng `randomGet64`, vạch chỉ giữa màu Cyan, viền thẻ theo màu folder, tự tổng hợp tiếng "tách" / tiếng trúng bằng code (`sound.cpp`) và rung HD Rumble (`rumble.cpp`). Không sử dụng asset hay âm thanh của Valve/CS2 hoặc bên thứ ba.
 - **Mở game trực tiếp**: gửi lệnh mở game qua `appletRequestLaunchApplication`, kiểm tra lại khả năng chơi trước khi mở và hiển thị thông báo lỗi tiếng Việt rõ ràng nếu thất bại.
+- **6 ảnh nền đổi bằng `L`/`R`**: nền ảnh trong romfs, thanh và panel kính tối trong mờ, hạt chuyển động theo cảnh (đốm nắng, đom đóm, cánh hoa), vạch giữa chớp sáng khi thẻ qua. Nền đã chọn được nhớ ở `theme.txt`.
 - **Hỗ trợ đầy đủ tiếng Việt có dấu**: nhúng sẵn bộ font **Be Vietnam Pro** (Regular + Bold, giấy phép **SIL Open Font License 1.1**) trong `romfs/fonts/`.
 
 ---
@@ -22,6 +23,7 @@ Homebrew launcher (`.nro`) cho Nintendo Switch chạy Atmosphere. Ứng dụng �
 | `sdmc:/switch/wheel/folders.json` | Danh sách folder và title ID của game |
 | `sdmc:/switch/wheel/folders.json.bak` | Bản sao lưu tự động nếu `folders.json` bị hỏng và app ghi lại |
 | `sdmc:/switch/wheel/cache/` | Thư mục cache tên và icon JPEG theo `<title_id>.bin` |
+| `sdmc:/switch/wheel/theme.txt` | Số thứ tự ảnh nền đang chọn (0–5). Thiếu hoặc hỏng thì dùng nền mặc định |
 
 Định dạng `folders.json` (title ID là chuỗi hex 16 ký tự). Có thể sửa tay bằng Notepad: file có BOM UTF-8 và
 xuống dòng CRLF vẫn đọc được. File sai cú pháp không bị ghi đè âm thầm: app dùng danh sách trống, và ở lần lưu đầu
@@ -113,8 +115,10 @@ và thư mục `romfs/` (font tiếng Việt + 6 ảnh nền, ~1,2 MB). Phần l
 | | `A` | Vào màn hình quay của folder đang chọn |
 | | `Y` | Mở màn hình gán game vào folder (`Assign`) |
 | | `-` (bấm 2 lần) | Xóa folder đang chọn (game bên trong về *"Chưa phân loại"*) |
+| | `L` / `R` (hoặc `ZL` / `ZR`) | Đổi ảnh nền (trước / sau), tự lưu vào `theme.txt` |
 | **Wheel** | `A` | Bắt đầu quay (khóa nút trong lúc đang quay, trừ `+`) |
 | | `B` | Quay lại `FolderSelect` |
+| | `ZL` / `ZR` | Đổi ảnh nền khi chưa quay |
 | **Result** | `A` | Mở game trúng |
 | | `B` | Quay lại `Wheel` để quay tiếp |
 | **Assign** | `↑` / `↓` | Chọn game (cột trái) hoặc folder (cột phải) |
@@ -127,9 +131,9 @@ và thư mục `romfs/` (font tiếng Việt + 6 ảnh nền, ~1,2 MB). Phần l
 
 ## Xem trước giao diện trên PC
 
-[`docs/ui-preview.html`](docs/ui-preview.html) là bản **đề xuất giao diện mới** (ảnh nền thật, panel kính, hạt
-theo cảnh, hiệu ứng 60 fps). Bản này **chưa được port sang C++**: `wheel.nro` hiện vẫn dùng giao diện nền xanh đen
-của task 5. Tính năng đổi ảnh nền bằng `L`/`R` hiện mới chỉ có trong preview.
+[`docs/ui-preview.html`](docs/ui-preview.html) là bản mẫu giao diện (ảnh nền thật, panel kính, hạt theo cảnh,
+hiệu ứng 60 fps). Từ ngày 2026-12-08, `wheel.nro` đã có các phần này: 6 ảnh nền đổi bằng `L`/`R`, mặt kính
+trong mờ, hạt ambient và chớp vạch. Chi tiết nhỏ (cỡ chữ, khoảng cách) có thể lệch đôi chút so với preview.
 
 Mở bằng một web server cục bộ, vì Chrome chặn nạp font qua `file://`:
 

@@ -20,6 +20,7 @@ folder tự quản lý bằng JSON.
 ## Đường dẫn trên SD
 - Dữ liệu folder: `sdmc:/switch/wheel/folders.json`
 - Cache icon: `sdmc:/switch/wheel/cache/`
+- Ảnh nền đang chọn: `sdmc:/switch/wheel/theme.txt`
 - Đích build: `wheel.nro`
 
 ## Tài liệu

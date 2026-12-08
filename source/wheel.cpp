@@ -32,8 +32,13 @@ constexpr int kMaxStrip = 110;
 constexpr int kTailCards = 5;
 constexpr int kStartCard = 3;  // lúc bắt đầu, thẻ số 3 nằm dưới vạch (có thẻ ở hai bên)
 constexpr int kMaxTextureLoadsPerFrame = 3;
+// Cửa sổ dải: dải kính rộng 980 px ở giữa; thẻ mờ dần và biến mất ở ±kHalfWin quanh vạch.
+constexpr int kBandW = 980;
+constexpr int kBandX = (kScreenW - kBandW) / 2;
+constexpr double kHalfWin = 470.0;
+constexpr double kBandAlpha = 205.0;
+constexpr double kFlashSec = 0.12;  // chớp sáng ở vạch mỗi khi thẻ qua
 
-constexpr SDL_Color kBg{10, 15, 26, 255};
 constexpr SDL_Color kBandBg{14, 21, 36, 255};
 constexpr SDL_Color kBandBorder{32, 46, 72, 255};
 constexpr SDL_Color kCard{21, 30, 48, 255};
@@ -48,6 +53,11 @@ double rand01() {
 }
 int rand_below(int n) {
     return n <= 1 ? 0 : static_cast<int>(randomGet64() % static_cast<u64>(n));
+}
+
+double smoothstep(double e0, double e1, double x) {
+    const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
 }
 
 double ease_out_quart(double t) {
@@ -209,6 +219,7 @@ bool CaseWheel::spin() {
 }
 
 void CaseWheel::update(double dt) {
+    if (flash_ > 0.0) flash_ = std::max(0.0, flash_ - std::max(0.0, dt) / kFlashSec);
     if (state_ != State::Spinning) return;
     elapsed_ += std::max(0.0, dt);
     double t = elapsed_ / duration_;
@@ -223,6 +234,7 @@ void CaseWheel::update(double dt) {
         const double speed = u * u * u;  // tốc độ chuẩn hoá: đạo hàm ease_out_quart / 4
         sound_tick(speed);
         rumble_tick(speed);
+        flash_ = 1.0;
     }
 
     if (t >= 1.0) {
@@ -234,20 +246,24 @@ void CaseWheel::update(double dt) {
 }
 
 void CaseWheel::render(SDL_Renderer* r, TTF_Font* font) {
-    SDL_Rect band{0, kStripY - 20, kScreenW, kCardH + 40};
-
-    // Nền dải (~1/3 chiều cao màn hình) + đường viền trên/dưới tinh gọn
-    SDL_SetRenderDrawColor(r, kBandBg.r, kBandBg.g, kBandBg.b, 255);
-    SDL_RenderFillRect(r, &band);
-    SDL_SetRenderDrawColor(r, kBandBorder.r, kBandBorder.g, kBandBorder.b, 255);
-    SDL_Rect top_rail{0, band.y, kScreenW, 1};
-    SDL_Rect bot_rail{0, band.y + band.h - 1, kScreenW, 1};
-    SDL_RenderFillRect(r, &top_rail);
-    SDL_RenderFillRect(r, &bot_rail);
+    // Dải kính tối trong mờ (~1/3 chiều cao). Hai đầu tan dần vào ảnh nền thay vì phủ khối màu đặc,
+    // nên nhân vật hai bên ảnh nền vẫn lộ ra. Chỉ dùng SDL_RenderFillRect (các cột dọc 6 px).
+    const SDL_Rect band{kBandX, kStripY - 20, kBandW, kCardH + 40};
+    constexpr int kFadeW = kBandW * 22 / 100;
+    constexpr int kStep = 6;
+    for (int x = 0; x < kBandW; x += kStep) {
+        const int edge = std::min(x, kBandW - x - kStep);
+        const double t = std::clamp(static_cast<double>(edge) / kFadeW, 0.0, 1.0);
+        const Uint8 a = static_cast<Uint8>(std::lround(kBandAlpha * t * t * (3.0 - 2.0 * t)));
+        if (a == 0) continue;
+        SDL_SetRenderDrawColor(r, kBandBg.r, kBandBg.g, kBandBg.b, a);
+        SDL_Rect col{band.x + x, band.y, std::min(kStep, kBandW - x), band.h};
+        SDL_RenderFillRect(r, &col);
+    }
 
     if (items_.empty() || strip_.empty()) {
         SDL_Rect box{kCenterX - 280, kStripY + kCardH / 2 - 44, 560, 88};
-        fill_rounded_rect(r, box, 14, kCard);
+        fill_rounded_rect(r, box, 14, {kCard.r, kCard.g, kCard.b, 225});
         draw_rounded_rect(r, box, 14, 1, kBandBorder);
         // Tạo texture chữ một lần (trước đây tạo + hủy ở mỗi khung hình).
         if (!empty_tex_ && font) {
@@ -280,42 +296,58 @@ void CaseWheel::render(SDL_Renderer* r, TTF_Font* font) {
         }
     }
 
-    // Chỉ vẽ thẻ nằm trong màn hình.
-    const long first = std::max(0L, static_cast<long>(std::floor((offset_ - kCenterX) / kPitch)) - 1);
+    // Chỉ vẽ thẻ nằm trong cửa sổ dải. Mép mờ = alpha của từng thẻ (giống preview), không phủ màu lên ảnh nền.
+    const long first = std::max(0L, static_cast<long>(std::floor((offset_ - kHalfWin - kCardW) / kPitch)));
     const long last = std::min(static_cast<long>(strip_.size()) - 1,
-                               static_cast<long>(std::ceil((offset_ + kCenterX) / kPitch)) + 1);
+                               static_cast<long>(std::ceil((offset_ + kHalfWin) / kPitch)));
     for (long i = first; i <= last; ++i) {
         GameEntry* g = items_[static_cast<size_t>(strip_[static_cast<size_t>(i)])];
-        const int x = static_cast<int>(std::lround(kCenterX + i * kPitch - offset_));
-        SDL_Rect card{x, kStripY, kCardW, kCardH};
-
-        const double dist = std::clamp(std::fabs((x + kCardW / 2.0) - kCenterX) / static_cast<double>(kCenterX), 0.0, 1.0);
-        const double focus = std::clamp(1.0 - dist * 2.6, 0.0, 1.0);  // 1 ở gần vạch, 0 khi xa
+        const double left = kCenterX + i * kPitch - offset_;
+        const double dx = std::fabs(left + kCardW / 2.0 - kCenterX);
+        const double d = dx / kHalfWin;                     // 0 ở vạch, 1 ở mép cửa sổ
+        const double fade = 1.0 - smoothstep(0.55, 1.0, d);  // alpha thẻ
+        if (fade < 0.02) continue;
         const bool is_winner = state_ == State::Finished && i == target_;
+        // Thẻ dưới vạch nhô lên 6 px và sáng hơn; khi đã dừng chỉ thẻ trúng nhô lên.
+        const double lift = state_ == State::Finished ? (is_winner ? 1.0 : 0.0)
+                                                      : std::max(0.0, 1.0 - dx / (kPitch * 0.7));
+        const double focus = std::clamp(1.0 - d * 1.6, 0.0, 1.0);
+        const double bright = std::min(1.0, 0.70 + 0.22 * focus + 0.08 * lift);
+        const auto A = [fade](double a) { return static_cast<Uint8>(std::lround(std::clamp(a * fade, 0.0, 255.0))); };
 
-        // Thân thẻ bo góc: sáng hơn nhẹ khi đi qua gần vạch chỉ
-        const SDL_Color body_col = mix_color(kCard, kCardTopSheen, focus * 0.85);
-        fill_rounded_rect(r, card, kCardRadius, body_col);
+        const int x = static_cast<int>(std::lround(left));
+        const int y = kStripY - static_cast<int>(std::lround(6.0 * lift));
+        SDL_Rect card{x, y, kCardW, kCardH};
+
+        // Thân thẻ kính tối (alpha ~225), sáng nhẹ khi gần vạch
+        const SDL_Color body = mix_color(kCard, kCardTopSheen, focus * 0.85);
+        fill_rounded_rect(r, card, kCardRadius, {body.r, body.g, body.b, A(228)});
 
         // Dải màu nhận diện folder ở đỉnh thẻ
         SDL_Rect ribbon{card.x + 18, card.y + 4, card.w - 36, 4};
-        const SDL_Color ribbon_col = is_winner ? kAccent : folder_color_;
-        fill_rounded_rect(r, ribbon, 2, {ribbon_col.r, ribbon_col.g, ribbon_col.b, static_cast<Uint8>(165 + 90 * focus)});
+        const SDL_Color rc = is_winner ? kAccent : folder_color_;
+        fill_rounded_rect(r, ribbon, 2, {rc.r, rc.g, rc.b, A(165 + 90 * focus)});
 
         // Khung chứa icon 128x128
-        SDL_Rect well{x + (kCardW - kIconSize) / 2 - 4, kStripY + 14, kIconSize + 8, kIconSize + 8};
-        fill_rounded_rect(r, well, 10, kIconWell);
+        SDL_Rect well{x + (kCardW - kIconSize) / 2 - 4, y + 14, kIconSize + 8, kIconSize + 8};
+        fill_rounded_rect(r, well, 10, {kIconWell.r, kIconWell.g, kIconWell.b, A(235)});
         SDL_Rect icon{well.x + 4, well.y + 4, kIconSize, kIconSize};
         if (!g->icon && !g->icon_failed && loads_left > 0) {
             --loads_left;
             games_ensure_texture(r, *g, kIconSize);
         }
         if (g->icon) {
+            // Icon dùng chung với màn Assign/Result: đặt alpha/màu rồi trả lại như cũ.
+            const Uint8 b = static_cast<Uint8>(std::lround(255.0 * bright));
+            SDL_SetTextureAlphaMod(g->icon, A(255));
+            SDL_SetTextureColorMod(g->icon, b, b, b);
             SDL_RenderCopy(r, g->icon, nullptr, &icon);
+            SDL_SetTextureAlphaMod(g->icon, 255);
+            SDL_SetTextureColorMod(g->icon, 255, 255, 255);
         } else {
-            fill_rounded_rect(r, icon, 8, {34, 46, 70, 255});
+            fill_rounded_rect(r, icon, 8, {34, 46, 70, A(255)});
         }
-        draw_rounded_rect(r, well, 10, 1, {42, 58, 86, 180});
+        draw_rounded_rect(r, well, 10, 1, {42, 58, 86, A(180)});
 
         // Tên game đậm tối đa 2 dòng, cắt "..."
         if (SDL_Texture* t = name_texture(r, font, *g)) {
@@ -327,50 +359,39 @@ void CaseWheel::render(SDL_Renderer* r, TTF_Font* font) {
             const int draw_y = text_area_y + std::max(0, (text_area_h - draw_h) / 2);
             SDL_Rect src{0, 0, w, draw_h};
             SDL_Rect dst{x + (kCardW - w) / 2, draw_y, w, draw_h};
+            SDL_SetTextureAlphaMod(t, A(255.0 * (0.75 + 0.25 * focus)));
             SDL_RenderCopy(r, t, &src, &dst);
         }
 
         // Viền bo góc theo màu folder (sáng hơn gần vạch, màu nhấn khi là thẻ trúng)
-        const SDL_Color base_border = mix_color({48, 62, 88, 255}, folder_color_, 0.45 + 0.55 * focus);
-        const SDL_Color border_col = is_winner ? kAccent : base_border;
-        const int border_w = (is_winner || focus > 0.72) ? 2 : 1;
-        draw_rounded_rect(r, card, kCardRadius, border_w, border_col);
-
-        // Thẻ xa vạch tối dần để nổi bật vùng giữa
-        const Uint8 shade = static_cast<Uint8>(std::pow(dist, 0.9) * 145.0);
-        if (shade > 4 && !is_winner) {
-            fill_rounded_rect(r, card, kCardRadius, {4, 7, 14, shade});
-        }
+        const SDL_Color base_border = mix_color({48, 62, 88, 255}, folder_color_, 0.45 + 0.55 * std::max(focus, lift));
+        const SDL_Color bc = is_winner ? kAccent : base_border;
+        const int border_w = (is_winner || lift > 0.5) ? 2 : 1;
+        draw_rounded_rect(r, card, kCardRadius, border_w, {bc.r, bc.g, bc.b, A(255)});
     }
 
-    // Hai mép trái/phải mờ dần vào nền (gradient mượt)
-    constexpr int kFade = 180;
-    constexpr int kSteps = 30;
-    const int step_w = kFade / kSteps;
-    for (int s = 0; s < kSteps; ++s) {
-        const double t = static_cast<double>(kSteps - s) / static_cast<double>(kSteps);
-        const Uint8 a = static_cast<Uint8>(std::lround(255.0 * t * t));
-        SDL_SetRenderDrawColor(r, kBg.r, kBg.g, kBg.b, a);
-        SDL_Rect left{s * step_w, band.y, step_w, band.h};
-        SDL_Rect right{kScreenW - (s + 1) * step_w, band.y, step_w, band.h};
-        SDL_RenderFillRect(r, &left);
-        SDL_RenderFillRect(r, &right);
-    }
-
-    // Vạch chỉ giữa cố định (màu nhấn Cyan) + quầng sáng nhẹ + tam giác trên/dưới
-    SDL_SetRenderDrawColor(r, kAccent.r, kAccent.g, kAccent.b, 22);
-    SDL_Rect glow_outer{kCenterX - 9, band.y, 18, band.h};
+    // Vạch chỉ giữa cố định (Cyan) + quầng sáng; chớp sáng ngắn mỗi khi một thẻ qua vạch (flash_).
+    const double fl = flash_;
+    const int glow_w = 18 + static_cast<int>(std::lround(10.0 * fl));
+    SDL_SetRenderDrawColor(r, kAccent.r, kAccent.g, kAccent.b, static_cast<Uint8>(22 + 50 * fl));
+    SDL_Rect glow_outer{kCenterX - glow_w / 2, band.y, glow_w, band.h};
     SDL_RenderFillRect(r, &glow_outer);
-    SDL_SetRenderDrawColor(r, kAccent.r, kAccent.g, kAccent.b, 55);
+    SDL_SetRenderDrawColor(r, kAccent.r, kAccent.g, kAccent.b, static_cast<Uint8>(55 + 80 * fl));
     SDL_Rect glow_inner{kCenterX - 5, band.y, 10, band.h};
     SDL_RenderFillRect(r, &glow_inner);
 
     SDL_SetRenderDrawColor(r, kAccent.r, kAccent.g, kAccent.b, 255);
     SDL_Rect line{kCenterX - 1, band.y, 3, band.h};
     SDL_RenderFillRect(r, &line);
+    if (fl > 0.01) {
+        SDL_SetRenderDrawColor(r, 255, 255, 255, static_cast<Uint8>(220 * fl));
+        SDL_Rect core{kCenterX - 1, band.y, 3, band.h};
+        SDL_RenderFillRect(r, &core);
+    }
 
-    fill_triangle_down(r, kCenterX, band.y - 12, 12, 14, kAccent);
-    fill_triangle_up(r, kCenterX, band.y + band.h + 11, 12, 14, kAccent);
+    const int tri = 12 + static_cast<int>(std::lround(3.0 * fl));
+    fill_triangle_down(r, kCenterX, band.y - 12, tri, 14, kAccent);
+    fill_triangle_up(r, kCenterX, band.y + band.h + 11, tri, 14, kAccent);
 }
 
 SDL_Texture* CaseWheel::name_texture(SDL_Renderer* r, TTF_Font* font, const GameEntry& g) {

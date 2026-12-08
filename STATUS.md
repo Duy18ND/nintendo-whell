@@ -1,6 +1,7 @@
 # STATUS
 
-Cập nhật lần cuối: task 6 (review cuối + dọn code/tài liệu). Chưa test trên máy thật.
+Cập nhật lần cuối: 2026-12-08, sửa 2 lỗi thấy khi chạy trên Switch OLED thật (rung, ảnh nền).
+App đã chạy trên Switch OLED thật; các mục mới cần test lại ở TESTING.md mục 9 và 10.
 Checklist test trên máy: TESTING.md. Cách build và cài: README.md.
 
 ## Cách build
@@ -86,7 +87,7 @@ Checklist test trên máy: TESTING.md. Cách build và cài: README.md.
       Sau mỗi lần quét: dựng lại danh sách folder và `set_items` lại cho dải.
 - [x] Bỏ lưới tạm của task 1. `draw_text` có cache texture (quá 300 thì xóa hết).
 
-### Rung theo nhịp (người dùng yêu cầu)
+### Rung theo nhịp (người dùng yêu cầu; đã viết lại ở mục 2026-12-08)
 - [x] `rumble.h/.cpp` mới: mỗi thẻ qua vạch rung một nhịp 28 ms (cùng lúc tiếng tách), tối đa ~22 nhịp/giây;
       dừng ở game trúng rung 160 ms mạnh hơn. Chạy nhanh rung nhẹ, chậm lại rung rõ hơn.
 - [x] Theo ví dụ chính thức `examples/switch/hid/vibration`: `hidInitializeVibrationDevices` cho cầm tay,
@@ -224,12 +225,8 @@ cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy l
 - icon trùng byte với `wheel.jpg` (256x256); NACP tên "Game Wheel";
 - romfs 1 238 796 byte chứa đủ 6 JPEG nền, 2 font và `OFL.txt`; phần code 9 129 984 byte.
 
-**Chưa có trong C++ (không phải lỗi):** đổi 6 ảnh nền bằng `L`/`R`. Ảnh đã nằm trong romfs nhưng chưa có code nạp:
-đây là phần port giao diện từ `docs/ui-preview.html`, đang chờ người dùng duyệt. Yêu cầu khi port:
-- tối đa 1 texture nền thường trực, 2 texture trong 220 ms crossfade;
-- hủy texture cũ trước khi nạp texture mới;
-- giải phóng trong `App::shutdown()` trước khi hủy renderer;
-- nếu nạp ảnh nền lỗi thì dùng nền màu `kBg`.
+**Chưa có trong C++ lúc đó (không phải lỗi):** đổi 6 ảnh nền bằng `L`/`R`. Đã làm ở mục 2026-12-08 bên dưới, chỉ giữ
+1 texture nền (bỏ ý tưởng crossfade 2 texture để tiết kiệm VRAM ở applet mode).
 
 ### Dọn code và tài liệu (sau task 6)
 - [x] **Module mới `draw.h/.cpp`** (hàm nội bộ, không đổi interface công khai nào). Trước đó `corner_dx`,
@@ -246,6 +243,52 @@ cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy l
 - [x] Tài liệu: xóa `AGENT-PROMPTS.md` (prompt task 0–6 đã làm xong, còn hướng dẫn Docker đã bỏ; xem lại
       bằng `git show 5f101e3:AGENT-PROMPTS.md`). Bỏ 4 mục "Cách test task 1–4" trùng với TESTING.md
       và mục câu hỏi đã chốt. ARCHITECTURE.md mục 4 và DESIGN-UI.md đã sửa cho khớp code.
+
+### Sửa lỗi sau khi chạy trên Switch OLED thật (2026-12-08)
+**1. Rung (`rumble.h/.cpp` viết lại):**
+- [x] Lỗi cũ: chọn đúng MỘT tay cầm từ `PadState` (`padIsHandheld` / `padGetStyleSet`). Kiểu không khớp (ví dụ Joy-Con
+      đơn, hoặc tổ hợp style lạ) thì rơi về `kNone` và không rung gì. Nhịp 28 ms, biên độ 0.25–0.45 quá ngắn và nhẹ,
+      khó cảm nhận trên HD Rumble.
+- [x] Đã đọc lại `switch/services/hid.h` và `examples/switch/hid/vibration`: `hidInitializeVibrationDevices` nhận 1 hoặc
+      2 handle; chỉ FullKey, Handheld, JoyDual (và kiểu hệ thống) có 2 handle, JoyLeft/JoyRight có 1.
+- [x] Nay khởi tạo 5 thiết bị: Handheld (2 handle), No1 JoyDual (2), No1 FullKey (2), No1 JoyLeft (1), No1 JoyRight (1).
+      Mỗi nhịp hỏi `hidGetNpadStyleSet(Handheld)` và `hidGetNpadStyleSet(No1)`, rồi rung **mọi** tay cầm đang cắm.
+      Tay cầm vừa rút thì gửi lệnh dừng. Không còn trạng thái "không có tay cầm" khi vẫn có tay cầm cắm.
+- [x] Nhịp tách 40 ms (dải nhanh) → 50 ms (dải chậm), biên độ 0.40 → 0.80 (160/320 Hz). Giữa 2 nhịp luôn nghỉ ≥ 30 ms
+      (tối đa ~14 nhịp/giây), nên lúc nhanh nhất không thành tiếng ù liên tục. Trúng: 220 ms, biên độ 0.90/0.75 ở 150/300 Hz.
+- [x] Luôn dừng rung: khi thoát (`rumble_exit`), trước khi mở game (`rumble_stop`), và khi bấm HOME / mất focus
+      (hook `AppletHookType_OnFocusState` qua `appletHook`, kiểm tra `appletGetFocusState() != InFocus`).
+- [x] **Đổi interface (ghi lý do theo AGENTS.md):** thêm `void rumble_stop()`. Trước đây màn Result gọi `rumble_exit()`
+      trước khi mở game. Nay `rumble_exit` còn gỡ hook focus, nên dùng nó ở đó sẽ làm mất hook khi mở game thất bại.
+      `rumble_stop` chỉ dừng rung: mở game lỗi → B → quay lại vẫn rung bình thường. ARCHITECTURE.md đã thêm mục rumble.
+- [x] `hidIsVibrationPermitted` chỉ dùng để ghi log khi người dùng tắt rung trong System Settings.
+
+**2. Ảnh nền (module mới `backdrop.h/.cpp`, sửa `ui.cpp`, `wheel.cpp`):**
+- [x] 6 nền theo thứ tự: All-Stars Ngày (mặc định), Indie Đêm Cực Quang, Kirby × Pikachu Đêm, Mario World,
+      Pokémon × Yoshi Xuân, Animal Crossing × Kirby. Nạp bằng `IMG_LoadTexture` sau `romfsInit` + `IMG_Init`.
+- [x] **Chỉ 1 texture nền**: hủy texture cũ trước khi nạp cái mới, hủy trong `App::shutdown()` trước
+      `SDL_DestroyRenderer`. Nạp lỗi thì vẽ màu đặc `{10, 15, 26}`. Đổi nền có hiệu ứng tối rồi sáng lại trong
+      220 ms (phủ màu, không cần texture thứ 2).
+- [x] `L`/`R` (và `ZL`/`ZR`) đổi nền ở FolderSelect; `ZL`/`ZR` đổi nền ở Wheel khi không quay (`L`/`R` ở Assign vẫn là
+      lật trang). Chỉ số nền lưu ở `sdmc:/switch/wheel/theme.txt`: ghi `.tmp`, xóa file cũ, `rename`; lỗi thì bỏ qua.
+      File thiếu, hỏng hoặc ngoài khoảng 0–5 thì dùng nền 0.
+- [x] Header có pill tên nền ở góc phải, pill trạng thái nằm bên trái nó; tiêu đề tự cắt "..." theo chỗ còn lại.
+      Footer FolderSelect có gợi ý `L/R Đổi nền`, Wheel có `ZL/ZR Đổi nền`. Nút gợi ý tự rộng theo chữ.
+- [x] Vignette dọc nhẹ (texture 1×720): tối ở 150 px trên và 170 px dưới, giữa trong suốt, nên không che nhân vật hai bên.
+- [x] Mặt kính tối trong mờ: thanh header/footer alpha 205, panel 212, hàng 200, hàng đang chọn 225, chip 205.
+      Danh sách FolderSelect đặt giữa, rộng 640 px, trên một tấm kính vừa khít số hàng. Màn Result làm tối nền
+      alpha 196 (trước là 212).
+- [x] Dải thẻ: băng kính rộng 980 px (alpha tối đa 205), hai đầu tan dần (22% mỗi đầu, vẽ bằng cột 6 px).
+      Bỏ khối màu đặc `kBg` phủ mép và lớp phủ tối trên thẻ. Thay bằng alpha từng thẻ
+      `1 - smoothstep(0.55, 1, dx/470)`; icon/chữ dùng `SDL_SetTextureAlphaMod`/`ColorMod` rồi trả lại 255
+      (icon dùng chung với Assign/Result).
+- [x] Vạch giữa chớp sáng 120 ms mỗi khi một thẻ qua vạch (quầng rộng hơn, lõi trắng).
+- [x] Hạt ambient 60 fps bằng `SDL_RenderFillRect` (qua `fill_rounded_rect`): đốm nắng 24 hạt (nền ngày), đom đóm
+      26 hạt (nền đêm), cánh hoa 28 hạt (Pokémon × Yoshi Xuân).
+- [x] Không đổi logic `games.cpp`, `folders.cpp`, `launcher.cpp`, `sound.cpp`.
+
+**Build:** `build.ps1 clean` rồi `build.ps1`: 0 lỗi, 0 cảnh báo. `wheel.nro` 10 419 569 byte; đã đọc phần ASET:
+icon trùng byte với `wheel.jpg`; romfs chứa đủ 6 JPEG nền (trùng byte với file trong `romfs/backgrounds/`) và 2 font.
 
 ## Lệch giữa tài liệu và code (đã biết)
 - **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
@@ -268,8 +311,9 @@ cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy l
 ## Việc cần làm
 - [x] Task 5: giao diện, font romfs có dấu tiếng Việt, README.md, TESTING.md
 - [x] Task 6: review cuối (chi tiết ở 2 mục Task 6 phía trên)
-- [ ] Port giao diện mới từ `docs/ui-preview.html` sang C++ (chờ người dùng duyệt)
-- [ ] Test trên máy thật theo TESTING.md
+- [x] Port giao diện mới từ `docs/ui-preview.html` sang C++ (ảnh nền, kính trong mờ, hạt, chớp vạch): 2026-12-08
+- [x] Chạy thử trên Switch OLED thật (người dùng báo 2 lỗi: rung, ảnh nền; đã sửa 2026-12-08)
+- [ ] Test lại trên máy thật theo TESTING.md, nhất là mục 9 (rung) và 10 (ảnh nền)
 
 ## Rủi ro / chưa xác minh
 Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Phần "chưa xác minh" là **hành vi trên máy thật**.
@@ -284,7 +328,9 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Tên + icon | `nsGetApplicationControlData` (Source_Storage) | Header OK | Icon size = `actual_size - sizeof(NacpStruct)`, theo ví dụ `app_controldata` |
 | Ngôn ngữ tên | `nsGetApplicationDesiredLanguage`, dự phòng `nacpGetLanguageEntry` | Header OK | |
 | Font | `romfsInit()` + `TTF_OpenFont("romfs:/fonts/BeVietnamPro-*.ttf")` (dự phòng `plGetSharedFontByType`) | Header OK, đã đóng gói vào `.nro` | TODO(verify): kiểm tra hiển thị thực tế cầm tay 720p & docked 1080p; lưu ý Be Vietnam Pro không có glyph CJK |
-| Rung | `hidInitializeVibrationDevices` / `hidSendVibrationValues` | **TODO(verify)** | Cảm giác của biên độ/tần số trên Joy-Con và Pro; rung có bị kẹt nếu bấm HOME đúng lúc đang rung không |
+| Rung | `hidInitializeVibrationDevices` / `hidSendVibrationValues` / `hidGetNpadStyleSet` | **TODO(verify)** | Cảm giác nhịp 40–50 ms / trúng 220 ms trên Switch OLED cầm tay, Joy-Con đôi rời, Pro Controller, Joy-Con đơn; rung cả cầm tay lẫn No1 khi cùng cắm có khó chịu không |
+| Dừng rung khi HOME | `appletHook` + `AppletHookType_OnFocusState` + `appletGetFocusState` | **TODO(verify)** | Hook chạy trong `appletMainLoop`. Cần thử bấm HOME đúng lúc đang rung (giữa vòng quay và lúc trúng) |
+| Ảnh nền | `IMG_LoadTexture` (SDL_image 2.0.4) từ `romfs:/backgrounds/*.jpg` | **TODO(verify)** | Thời gian giải mã 1 JPEG 1280x720 khi bấm L/R (có thể khựng 1 khung); thêm ~3,7 MB VRAM cho 1 texture nền ở applet mode |
 | VRAM ở applet mode | icon 64 KB/game (chỉ folder đang quay), tên thẻ ≤110 texture, `text_cache_` ≤320 | **TODO(verify)** | Đo bộ nhớ thật khi mở folder 200+ game ở applet mode (Album). Code đã giới hạn ở task 6, nhưng chưa đo trên máy |
 | Tốc độ giải mã icon | `IMG_Load_RW` + `SDL_SoftStretchLinear` | **TODO(verify)** | Mỗi icon mất bao nhiêu ms trên máy; khi quay đã giới hạn 1+1 icon/khung |
 | Bàn phím ảo | `swkbdCreate` / `swkbdShow` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo được folder |

@@ -38,6 +38,7 @@ private:
     std::vector<int> strip_;     // chỉ số vào items_ cho từng thẻ trên dải
     int target_ = 0;             // vị trí thẻ trúng trên dải
     long last_card_ = 0;         // thẻ đang nằm dưới vạch ở khung trước (để phát tiếng tách)
+    double flash_ = 0.0;         // 1 -> 0: chớp sáng ở vạch khi thẻ vừa qua
     SDL_Color folder_color_{0, 212, 255, 255};
     std::unordered_map<u64, SDL_Texture*> name_cache_;
     SDL_Texture* empty_tex_ = nullptr;   // chữ "Folder này chưa có game" (tạo 1 lần, giải phóng cùng name_cache_)

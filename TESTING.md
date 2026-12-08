@@ -14,9 +14,9 @@ Tài liệu này liệt kê đầy đủ các kịch bản cần test trực ti�
 
 - [ ] **Font tiếng Việt có dấu**: chữ có dấu phức tạp (*"Chưa phân loại"*, *"Làm mới"*, *"Đang quét danh sách game..."*, *"Gán game vào folder"*, *"Quay lại quay tiếp"*) hiển thị sắc nét, không bị ô vuông (`□`) hay rớt dấu.
 - [ ] **Hiển thị cầm tay & Docked**: chữ dễ đọc khi cầm tay; cắm/rút dock không bị lệch bố cục hay cắt thanh gợi ý ở chân màn hình.
-- [ ] **Thanh gợi ý nút cố định**: thanh chân màn hình luôn cố định ở đáy ở cả 4 màn hình; các huy hiệu nút (`A`, `B`, `X`, `Y`, `-`, `+`, `L/R`) rõ ràng, dễ phân biệt.
+- [ ] **Thanh gợi ý nút cố định**: thanh chân màn hình luôn cố định ở đáy ở cả 4 màn hình; các huy hiệu nút (`A`, `B`, `X`, `Y`, `-`, `+`, `L/R`, `ZL/ZR`) rõ ràng, nút nhiều chữ tự rộng ra, dễ phân biệt.
 - [ ] **Chuyển cảnh mượt**: chuyển qua lại giữa `FolderSelect`, `Wheel`, `Result`, `Assign` diễn ra nhanh (~160–180 ms), không giật khung hình.
-- [ ] **Tiếng tách & rung HD Rumble**: khi thẻ đi qua vạch giữa có tiếng tách khớp nhịp và rung nhẹ; khi dải chậm dần thì nhịp thưa dần; khi dừng ở game trúng có tiếng trúng 2 nốt và nhịp rung rõ hơn. Thử bấm `HOME` ngay lúc đang quay để xác nhận tay cầm không bị kẹt rung.
+- [ ] **Tiếng tách & rung HD Rumble**: khi thẻ đi qua vạch giữa có tiếng tách khớp nhịp và rung nhẹ; khi dải chậm dần thì nhịp thưa dần; khi dừng ở game trúng có tiếng trúng 2 nốt và nhịp rung rõ hơn. Chi tiết rung theo từng tay cầm: mục 9.
 
 ---
 
@@ -123,3 +123,37 @@ Tài liệu này liệt kê đầy đủ các kịch bản cần test trực ti�
   - Bấm `B` quay về `Wheel`: danh sách game tự động quét lại và loại bỏ game thẻ đã rút.
 - [ ] **Cơ chế chống treo (timeout 8 giây)**:
   - Nếu lệnh `appletRequestLaunchApplication` trả `Ok` nhưng sau 8 giây hệ thống vẫn chưa đóng app: hiện hướng dẫn bấm `HOME` và mở lại quyền bấm `B` để quay về `Wheel` (hoặc `+` để thoát).
+
+---
+
+## 9. Rung HD Rumble (sửa ngày 2026-12-08)
+
+Mỗi mục test với **từng kiểu tay cầm**: Switch OLED cầm tay (Joy-Con gắn máy), Joy-Con đôi tháo rời (cầm 2 tay hoặc gắn grip), Pro Controller, và (nếu có) 1 Joy-Con cầm ngang.
+
+- [ ] **Luôn có rung**: quay 1 vòng, tay cầm rung theo từng thẻ qua vạch. Không có kiểu tay cầm nào im lặng hoàn toàn.
+- [ ] **Nhịp tách**: lúc dải chạy nhanh, rung là các nhịp ngắn rời nhau, **không** thành tiếng ù liên tục. Khi dải chậm dần, mỗi thẻ qua vạch là một nhịp chắc tay hơn, mạnh hơn.
+- [ ] **Nhịp trúng**: khi dải dừng có một nhịp rung mạnh, gọn (~0,2 giây), rồi tắt hẳn.
+- [ ] **Đổi tay cầm giữa chừng**: tháo Joy-Con khỏi máy (hoặc gắn vào) giữa hai lần quay. Lần quay sau rung ở tay cầm đang cầm, tay cầm vừa tháo không bị rung kẹt.
+- [ ] **Dừng khi bấm HOME**: bấm `HOME` lúc dải đang quay nhanh, và một lần nữa đúng lúc nhịp trúng. Tay cầm tắt rung ngay, không kẹt rung ở menu HOME. Quay lại app vẫn chạy bình thường.
+- [ ] **Dừng khi thoát**: bấm `+` khi đang quay, tay cầm không còn rung sau khi về hbmenu.
+- [ ] **Dừng khi mở game**: ở màn `Result` bấm `A`, tay cầm không rung trong lúc hệ thống chuyển sang game.
+- [ ] **Mở game thất bại rồi quay tiếp vẫn rung**: làm ca `NotInstalled` ở mục 8 (rút thẻ game rồi bấm `A`), bấm `B` về `Wheel`, quay tiếp. Xác nhận vẫn rung theo nhịp và khi trúng.
+- [ ] **Rung bị tắt trong System Settings**: tắt "Controller Vibration" trong cài đặt hệ thống, app vẫn chạy bình thường, chỉ không rung (log `[rumble] rung dang bi tat` qua `nxlink`).
+
+---
+
+## 10. Ảnh nền, kính trong mờ & hạt (sửa ngày 2026-12-08)
+
+- [ ] **Nền mặc định**: lần đầu mở app (chưa có `sdmc:/switch/wheel/theme.txt`), nền là **All-Stars Ngày**; pill góc phải header ghi đúng tên.
+- [ ] **Đổi nền bằng `L`/`R`** ở `FolderSelect`: `R` lần lượt qua Indie Đêm Cực Quang → Kirby × Pikachu Đêm → Mario World → Pokémon × Yoshi Xuân → Animal Crossing × Kirby → quay về All-Stars Ngày; `L` đi ngược lại. Mỗi lần đổi có hiệu ứng tối rồi sáng lại ngắn, không màn đen lâu. Ghi lại nếu bị khựng rõ khi bấm.
+- [ ] **`ZL`/`ZR`**: đổi nền được ở `FolderSelect` và ở `Wheel` khi chưa quay. Đang quay thì không đổi. Ở `Assign`, `L`/`R` vẫn là lật trang 8 dòng, không đổi nền.
+- [ ] **Lưu lựa chọn**: chọn nền thứ 4, bấm `+` thoát, mở lại app: vẫn là nền đó. Mở `theme.txt` trên SD thấy số `3`.
+- [ ] **File hỏng**: sửa `theme.txt` thành chữ linh tinh hoặc `99`, mở app: dùng nền mặc định, không crash. Xóa file cũng vậy.
+- [ ] **Bấm nhanh liên tục**: giữ nhịp bấm `R` khoảng 20 lần liên tiếp. App không crash, không chậm dần (chỉ giữ 1 texture nền). Nên test cả ở **Applet Mode** (Album) vì giới hạn RAM.
+- [ ] **Hạt theo cảnh**: nền ngày có đốm nắng trôi chậm; nền đêm có đom đóm lập lòe; Pokémon × Yoshi Xuân có cánh hoa rơi. Khung hình vẫn mượt 60 fps.
+- [ ] **Kính trong mờ & vignette**: thanh header/footer, các hàng folder, panel `Assign` và băng dải thẻ đều thấy mờ ảnh nền phía sau, chữ vẫn dễ đọc. Nhân vật hai bên ảnh nền không bị che bởi khối màu đặc.
+- [ ] **Danh sách folder ở giữa**: `FolderSelect` hiện danh sách giữa màn hình (~640 px), thanh cuộn nằm bên phải danh sách khi có nhiều folder; khung báo xóa folder (`-`) nằm đúng dưới danh sách.
+- [ ] **Mép dải thẻ**: thẻ mờ dần về hai đầu và tan vào băng kính, không còn khối nền đặc che hai bên.
+- [ ] **Chớp vạch**: mỗi thẻ qua vạch giữa, vạch Cyan chớp sáng ngắn; lúc dải đứng yên vạch không chớp.
+- [ ] **Header dài**: tên folder rất dài ở màn `Wheel` bị cắt `...`, không đè lên pill trạng thái hay pill tên nền.
+- [ ] **Thiếu ảnh nền** (chỉ test khi build thử bằng romfs bỏ bớt ảnh): nền chuyển sang màu xanh đen đặc, app vẫn chạy, log `[backdrop] khong nap duoc ...`.
