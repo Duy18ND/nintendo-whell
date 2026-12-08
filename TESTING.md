@@ -174,3 +174,14 @@ Cùng phím ở `FolderSelect` và cột folder của `Assign`: `A` trên **"+ T
 - [ ] **Đồng nhất**: sau mỗi thao tác ở `Assign`, bấm `B` về `FolderSelect`: danh sách và số game khớp. Ngược lại cũng vậy. Thoát app rồi mở lại: mọi thay đổi còn nguyên (đã ghi `folders.json`).
 - [ ] **Game đã gỡ**: đổi tên folder có chứa game đã gỡ, cài lại game đó: game về đúng folder đã đổi tên.
 - [ ] **Applet Mode**: thử `ZR` / tạo folder khi mở app từ Album. Nếu bàn phím ảo không mở được, header báo *"Không mở được bàn phím ảo"* và app vẫn chạy.
+
+---
+
+## 12. Đọc Nhóm từ màn HOME (thử nghiệm, chỉ đọc)
+
+- [ ] Ở `FolderSelect`, xuống hàng cuối **"Đọc Nhóm từ màn HOME"** (dưới "+ Tạo folder mới"), bấm `A`. Header báo kết quả.
+- [ ] Thử ở **Title Takeover** (giữ `R` khi mở game). Nếu báo lỗi, thử thêm ở **Applet Mode** (Album) và ghi lại kết quả cả hai.
+- [ ] Mở thẻ SD trên máy tính, thư mục `switch/wheel/home_groups/`: có `log.txt`, `games.txt` và (nếu đọc được) `savedata.dat`.
+- [ ] Gửi cả thư mục `home_groups/` kèm ảnh chụp màn HOME > Nhóm (tên từng nhóm và game trong nhóm) để giải mã định dạng.
+- [ ] Sau khi đọc, mở màn HOME > Nhóm: mọi nhóm vẫn nguyên vẹn (app chỉ đọc, không ghi).
+

@@ -28,6 +28,7 @@ Nút `X` (trừ màn Result và lúc đang quay): làm mới danh sách game. `+
 | `sound.h/.cpp` | Tổng hợp và phát tiếng tách / tiếng trúng (SDL audio queue) |
 | `rumble.h/.cpp` | Rung HD Rumble theo nhịp thẻ qua vạch và khi trúng |
 | `backdrop.h/.cpp` | 6 ảnh nền romfs (1 texture tại một thời điểm), vignette, hạt ambient, lưu `theme.txt` |
+| `home_groups.h/.cpp` | Thử nghiệm: chép (chỉ đọc) dữ liệu Nhóm của màn HOME ra SD để phân tích định dạng |
 | `ui.h/.cpp` | Điều phối màn hình, nhập liệu Joy-Con, vẽ chung (font, nút gợi ý) |
 | `draw.h/.cpp` | Hàm vẽ dùng chung cho ui/wheel: bo góc bằng `SDL_RenderFillRect`, cắt chữ UTF-8 "..." |
 | `main.cpp` | Khởi tạo/giải phóng libnx + SDL2, vòng lặp chính |
@@ -115,6 +116,15 @@ public:
     const char* name() const;     // tên nền cho pill trên header
 };
 ```
+
+### home_groups
+```cpp
+// Chỉ đọc system save 0x8000000000001011 của qlaunch (group:/), chép mọi file + log.txt + games.txt
+// ra sdmc:/switch/wheel/home_groups/. Không bao giờ ghi vào save hệ thống.
+bool home_groups_dump(const std::vector<GameEntry>& games, std::string& message);
+```
+Thêm ngày 2026-12-08 (lý do ở STATUS.md): người dùng muốn lấy folder từ Nhóm của màn HOME, nhưng định dạng chưa
+được công bố, nên bước đầu chỉ lấy file thật để giải mã.
 
 ## 4. Khởi tạo / giải phóng
 `main.cpp`: `socketInitializeDefault()` + `nxlinkStdio()` (chỉ phục vụ log), rồi `App::init` / `run` / `shutdown`.

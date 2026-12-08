@@ -21,6 +21,8 @@ folder tự quản lý bằng JSON.
 - Dữ liệu folder: `sdmc:/switch/wheel/folders.json`
 - Cache icon: `sdmc:/switch/wheel/cache/`
 - Ảnh nền đang chọn: `sdmc:/switch/wheel/theme.txt`
+- Bản sao dữ liệu Nhóm màn HOME (chỉ đọc, thử nghiệm): `sdmc:/switch/wheel/home_groups/`.
+  KHÔNG ghi vào system save của qlaunch khi chưa có định dạng đã kiểm chứng + bản sao lưu + người dùng đồng ý.
 - Đích build: `wheel.nro`
 
 ## Tài liệu
