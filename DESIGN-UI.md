@@ -13,7 +13,9 @@ Màn hình logic 1280x720. Thiết kế cho chơi cầm tay (chữ đủ lớn) 
 ## Màn hình 1: FolderSelect
 - Danh sách folder dọc ở giữa (rộng 640 px, trên một tấm kính), mục đang chọn phóng to nhẹ và có viền sáng.
 - Mỗi dòng: tên folder + số game.
-- Chân màn hình: `A` Chọn · `Y` Gán game · `-` Xóa folder · `L/R` Đổi nền · `X` Làm mới · `+` Thoát.
+- Hàng cuối danh sách: `+ Tạo folder mới` (cùng kiểu với màn Assign).
+- Chân màn hình: `A` Chọn (hoặc Tạo folder) · `Y` Gán game · `ZR` Đổi tên · `-` Xóa · `L/R` Đổi nền · `X` Làm mới · `+` Thoát.
+  `ZR` và `-` chỉ hiện với folder thật (không hiện ở "Chưa phân loại" và hàng tạo mới).
 
 ## Màn hình 2: Wheel (case opening)
 - Dải thẻ ngang chiếm khoảng 1/3 chiều cao màn hình, đặt giữa.
@@ -22,7 +24,7 @@ Màn hình logic 1280x720. Thiết kế cho chơi cầm tay (chữ đủ lớn) 
 - Băng kính trong mờ sau dải; hai mép trái/phải mờ dần bằng alpha của từng thẻ (không phủ khối màu đặc lên ảnh nền).
 - Vạch giữa chớp sáng ngắn mỗi khi một thẻ qua vạch.
 - Khi dải chạy, thẻ gần vạch hơi sáng hơn thẻ xa.
-- Chân màn hình: `A` Quay · `B` Quay lại · `ZL/ZR` Đổi nền · `X` Làm mới · `+` Thoát.
+- Chân màn hình: `A` Quay · `B` Quay lại · `L/R` Đổi nền · `X` Làm mới · `+` Thoát.
 - Nếu không có game: thông báo giữa màn hình "Folder này chưa có game".
 
 ## Màn hình 3: Result
@@ -34,6 +36,7 @@ Màn hình logic 1280x720. Thiết kế cho chơi cầm tay (chữ đủ lớn) 
 ## Màn hình 4: Assign
 - Hai cột: trái = danh sách game (icon nhỏ + tên), phải = danh sách folder.
 - `A` Gán game đang chọn vào folder đang chọn · `B` Quay lại.
+- Cột folder dùng đúng phím quản lý folder của FolderSelect: `ZR` Đổi tên · `-` Xóa (bấm 2 lần) · `A` trên `+ Tạo folder mới`.
 
 ## Quy tắc
 - Thanh gợi ý nút luôn nằm cố định ở chân màn hình.

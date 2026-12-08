@@ -275,11 +275,11 @@ cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy l
 - [x] **Chỉ 1 texture nền**: hủy texture cũ trước khi nạp cái mới, hủy trong `App::shutdown()` trước
       `SDL_DestroyRenderer`. Nạp lỗi thì vẽ màu đặc `{10, 15, 26}`. Đổi nền có hiệu ứng tối rồi sáng lại trong
       220 ms (phủ màu, không cần texture thứ 2).
-- [x] `L`/`R` (và `ZL`/`ZR`) đổi nền ở FolderSelect; `ZL`/`ZR` đổi nền ở Wheel khi không quay (`L`/`R` ở Assign vẫn là
-      lật trang). Chỉ số nền lưu ở `sdmc:/switch/wheel/theme.txt`: ghi `.tmp`, xóa file cũ, `rename`; lỗi thì bỏ qua.
+- [x] `L`/`R` đổi nền ở FolderSelect và ở Wheel khi không quay (`L`/`R` ở Assign vẫn là lật trang). Bản đầu dùng thêm
+      `ZL`/`ZR`; đã bỏ ở mục "Thêm / sửa / xóa folder" để dành `ZR` cho đổi tên. Chỉ số nền lưu ở `sdmc:/switch/wheel/theme.txt`: ghi `.tmp`, xóa file cũ, `rename`; lỗi thì bỏ qua.
       File thiếu, hỏng hoặc ngoài khoảng 0–5 thì dùng nền 0.
 - [x] Header có pill tên nền ở góc phải, pill trạng thái nằm bên trái nó; tiêu đề tự cắt "..." theo chỗ còn lại.
-      Footer FolderSelect có gợi ý `L/R Đổi nền`, Wheel có `ZL/ZR Đổi nền`. Nút gợi ý tự rộng theo chữ.
+      Footer FolderSelect và Wheel có gợi ý `L/R Đổi nền`. Nút gợi ý tự rộng theo chữ.
 - [x] Vignette dọc nhẹ (texture 1×720): tối ở 150 px trên và 170 px dưới, giữa trong suốt, nên không che nhân vật hai bên.
 - [x] Mặt kính tối trong mờ: thanh header/footer alpha 205, panel 212, hàng 200, hàng đang chọn 225, chip 205.
       Danh sách FolderSelect đặt giữa, rộng 640 px, trên một tấm kính vừa khít số hàng. Màn Result làm tối nền
@@ -295,6 +295,32 @@ cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy l
 
 **Build:** `build.ps1 clean` rồi `build.ps1`: 0 lỗi, 0 cảnh báo. `wheel.nro` 10 419 569 byte; đã đọc phần ASET:
 icon trùng byte với `wheel.jpg`; romfs chứa đủ 6 JPEG nền (trùng byte với file trong `romfs/backgrounds/`) và 2 font.
+
+### Thêm / sửa / xóa folder, nhóm của màn HOME (người dùng yêu cầu, 2026-12-08)
+- [x] Cùng một bộ phím ở FolderSelect và cột folder của Assign:
+  - Tạo: `A` trên hàng **"+ Tạo folder mới"** (FolderSelect có thêm hàng này ở cuối danh sách, như Assign).
+  - Đổi tên: `ZR`. Bàn phím ảo hiện sẵn tên cũ (`swkbdConfigSetInitialText`, đã đọc `switch/applets/swkbd.h`).
+  - Xóa: `-` bấm 2 lần.
+- [x] Code dùng chung trong `ui.cpp`: `create_folder`, `rename_folder`, `delete_folder`. Hàm `ask_folder_name` nhận thêm
+      tên ban đầu và chữ nút OK. Đây là hàm private của `App`, không có trong ARCHITECTURE.md.
+  - Đổi tên dùng `std::map::extract`: giữ nguyên danh sách title ID, kể cả game đã gỡ.
+  - Không cho tạo/đổi tên trùng, rỗng hoặc trùng "Chưa phân loại".
+  - Folder ảo "Chưa phân loại" không đổi tên, không xóa được.
+  - Không đổi `folders.cpp` (thao tác trực tiếp trên `FolderStore`, như phần tạo/xóa có sẵn).
+- [x] Sửa lỗi nhỏ: trước đây báo "Đã xóa / Đã tạo folder" được gán SAU `save_store()`, nên che mất thông báo
+      "Không ghi được folders.json". Nay gán trước.
+- [x] Xóa xong con trỏ ở hàng kế bên thay vì nhảy lên đầu. Wheel đổi nền bằng `L`/`R` (bỏ `ZL`/`ZR`) để mọi màn cùng phím.
+- [ ] **Lấy folder từ "Nhóm" (Groups) của màn HOME: CHƯA làm, đang chờ người dùng quyết định.** Đã kiểm tra:
+  - libnx 4.12.0 không có hàm nào cho nhóm (grep `ns.h` và toàn bộ `include/`: không có).
+  - Switchbrew (trang 14.0.0, NS services, SystemSaveData): nhóm có từ 14.0.0 (tối đa 100 nhóm, 200 game/nhóm).
+    Không có lệnh IPC nào cho nhóm. qlaunch có system save `0x8000000000001011` mount tên `group:/`, chứa `savedata.dat`.
+    Switchbrew không ghi save này là của nhóm (chỉ đoán theo tên mount) và **không công bố định dạng file**.
+  - Hệ quả:
+    - Đọc nhóm: phải mở system save của qlaunch (`fsOpen_SystemSaveData` có trong `fs.h`) rồi tự giải mã định dạng chưa
+      ai công bố. Cần một file thật từ máy người dùng để phân tích. TODO(verify): qlaunch luôn chạy, nên có mở được save
+      đang bị qlaunch giữ không.
+    - Ghi ngược vào nhóm HOME (đồng bộ 2 chiều): **không làm.** Ghi sai định dạng có thể làm hỏng dữ liệu màn HOME.
+      qlaunch giữ nhóm trong RAM nên có thể ghi đè thay đổi của app, hoặc chỉ thấy sau khi khởi động lại.
 
 ## Lệch giữa tài liệu và code (đã biết)
 - **Nhập liệu dùng `pad` của libnx (`padUpdate` / `padGetButtonsDown`), không dùng SDL joystick.**
@@ -339,7 +365,8 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | Ảnh nền | `IMG_LoadTexture` (SDL_image 2.0.4) từ `romfs:/backgrounds/*.jpg` | **TODO(verify)** | Thời gian giải mã 1 JPEG 1280x720 khi bấm L/R (có thể khựng 1 khung); thêm ~3,7 MB VRAM cho 1 texture nền ở applet mode |
 | VRAM ở applet mode | icon 64 KB/game (chỉ folder đang quay), tên thẻ ≤110 texture, `text_cache_` ≤320 | **TODO(verify)** | Đo bộ nhớ thật khi mở folder 200+ game ở applet mode (Album). Code đã giới hạn ở task 6, nhưng chưa đo trên máy |
 | Tốc độ giải mã icon | `IMG_Load_RW` + `SDL_SoftStretchLinear` | **TODO(verify)** | Mỗi icon mất bao nhiêu ms trên máy; khi quay đã giới hạn 1+1 icon/khung |
-| Bàn phím ảo | `swkbdCreate` / `swkbdShow` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo được folder |
+| Bàn phím ảo | `swkbdCreate` / `swkbdShow` / `swkbdConfigSetInitialText` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo/đổi tên được folder (header báo). Tên cũ dài hơn 32 ký tự (sửa tay trong JSON) hiện thế nào khi đổi tên |
+| Nhóm màn HOME | System save qlaunch `0x8000000000001011` (`group:/savedata.dat`), `fsOpen_SystemSaveData` | **Chưa làm** | Định dạng chưa công bố; chưa biết mở được khi qlaunch đang giữ hay không. Xem mục "Thêm / sửa / xóa folder" |
 | Mở game | `appletRequestLaunchApplication` | Header OK, giống Sphaira | **TODO(verify)**: (a) app có bị hệ thống đóng ngay sau khi gửi lệnh ở cả 2 chế độ không; (b) applet mode khi đang có game khác tạm dừng: lỗi, hỏi đóng game, hay mở luôn; (c) title takeover khi game trúng chính là game đang bị chiếm |
 | Kiểm tra game tạm dừng | `pmdmntInitialize` / `pmdmntGetApplicationProcessId` | Header OK, giống Sphaira | Dùng để tắt âm thanh ở applet mode |
 | Số ngẫu nhiên | `randomGet64` | Header OK, đã dùng | `switch/kernel/random.h` |

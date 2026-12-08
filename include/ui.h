@@ -38,7 +38,13 @@ private:
     void reload_wheel_items();     // game của current_folder_ -> wheel_
     void rebuild_folder_list();    // folder_names_ / folder_counts_ / folder_of_
     void save_store();
-    bool ask_folder_name(std::string& out);  // bàn phím ảo (swkbd)
+    bool ask_folder_name(std::string& out, const std::string& initial, const char* ok_text);  // bàn phím ảo (swkbd)
+
+    // Thêm / sửa / xóa folder: dùng chung cho FolderSelect và cột folder của Assign (cùng phím, cùng thông báo).
+    bool create_folder(std::string& out_name);                              // A trên hàng "+ Tạo folder mới"
+    bool rename_folder(const std::string& old_name, std::string& out_name);  // ZR
+    void delete_folder(const std::string& name);                            // - bấm 2 lần
+    int store_index_of(const std::string& name) const;   // vị trí trong store_.folders (cột folder của Assign)
 
     // Vẽ chung
     void draw_header(const std::string& title);

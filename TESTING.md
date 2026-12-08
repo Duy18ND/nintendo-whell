@@ -14,7 +14,7 @@ Tài liệu này liệt kê đầy đủ các kịch bản cần test trực ti�
 
 - [ ] **Font tiếng Việt có dấu**: chữ có dấu phức tạp (*"Chưa phân loại"*, *"Làm mới"*, *"Đang quét danh sách game..."*, *"Gán game vào folder"*, *"Quay lại quay tiếp"*) hiển thị sắc nét, không bị ô vuông (`□`) hay rớt dấu.
 - [ ] **Hiển thị cầm tay & Docked**: chữ dễ đọc khi cầm tay; cắm/rút dock không bị lệch bố cục hay cắt thanh gợi ý ở chân màn hình.
-- [ ] **Thanh gợi ý nút cố định**: thanh chân màn hình luôn cố định ở đáy ở cả 4 màn hình; các huy hiệu nút (`A`, `B`, `X`, `Y`, `-`, `+`, `L/R`, `ZL/ZR`) rõ ràng, nút nhiều chữ tự rộng ra, dễ phân biệt.
+- [ ] **Thanh gợi ý nút cố định**: thanh chân màn hình luôn cố định ở đáy ở cả 4 màn hình; các huy hiệu nút (`A`, `B`, `X`, `Y`, `-`, `+`, `L/R`, `ZR`) rõ ràng, nút nhiều chữ tự rộng ra, dễ phân biệt.
 - [ ] **Chuyển cảnh mượt**: chuyển qua lại giữa `FolderSelect`, `Wheel`, `Result`, `Assign` diễn ra nhanh (~160–180 ms), không giật khung hình.
 - [ ] **Tiếng tách & rung HD Rumble**: khi thẻ đi qua vạch giữa có tiếng tách khớp nhịp và rung nhẹ; khi dải chậm dần thì nhịp thưa dần; khi dừng ở game trúng có tiếng trúng 2 nốt và nhịp rung rõ hơn. Chi tiết rung theo từng tay cầm: mục 9.
 
@@ -27,7 +27,7 @@ Tài liệu này liệt kê đầy đủ các kịch bản cần test trực ti�
   - Bấm `A` không crash, không bắt đầu quay, không chuyển sang `Result`.
   - Bấm `B` quay về `FolderSelect` bình thường.
 - [ ] **Máy không có game nào** (nếu có máy/emuNAND trống để test):
-  - Màn hình `FolderSelect` hiện thông báo **"Không tìm thấy game nào"**, không crash.
+  - Màn hình `FolderSelect` chỉ có hàng **"+ Tạo folder mới"** và dòng nhắc **"Không tìm thấy game nào..."**, không crash.
   - Bấm `Y` sang `Assign`: cột trái hiện **"Không tìm thấy game nào"**, bấm `A` không crash.
 
 ---
@@ -146,7 +146,7 @@ Mỗi mục test với **từng kiểu tay cầm**: Switch OLED cầm tay (Joy-C
 
 - [ ] **Nền mặc định**: lần đầu mở app (chưa có `sdmc:/switch/wheel/theme.txt`), nền là **All-Stars Ngày**; pill góc phải header ghi đúng tên.
 - [ ] **Đổi nền bằng `L`/`R`** ở `FolderSelect`: `R` lần lượt qua Indie Đêm Cực Quang → Kirby × Pikachu Đêm → Mario World → Pokémon × Yoshi Xuân → Animal Crossing × Kirby → quay về All-Stars Ngày; `L` đi ngược lại. Mỗi lần đổi có hiệu ứng tối rồi sáng lại ngắn, không màn đen lâu. Ghi lại nếu bị khựng rõ khi bấm.
-- [ ] **`ZL`/`ZR`**: đổi nền được ở `FolderSelect` và ở `Wheel` khi chưa quay. Đang quay thì không đổi. Ở `Assign`, `L`/`R` vẫn là lật trang 8 dòng, không đổi nền.
+- [ ] **`L`/`R` ở `Wheel`**: đổi nền được khi chưa quay; đang quay thì không đổi. Ở `Assign`, `L`/`R` vẫn là lật trang 8 dòng, không đổi nền.
 - [ ] **Lưu lựa chọn**: chọn nền thứ 4, bấm `+` thoát, mở lại app: vẫn là nền đó. Mở `theme.txt` trên SD thấy số `3`.
 - [ ] **File hỏng**: sửa `theme.txt` thành chữ linh tinh hoặc `99`, mở app: dùng nền mặc định, không crash. Xóa file cũng vậy.
 - [ ] **Bấm nhanh liên tục**: giữ nhịp bấm `R` khoảng 20 lần liên tiếp. App không crash, không chậm dần (chỉ giữ 1 texture nền). Nên test cả ở **Applet Mode** (Album) vì giới hạn RAM.
@@ -157,3 +157,20 @@ Mỗi mục test với **từng kiểu tay cầm**: Switch OLED cầm tay (Joy-C
 - [ ] **Chớp vạch**: mỗi thẻ qua vạch giữa, vạch Cyan chớp sáng ngắn; lúc dải đứng yên vạch không chớp.
 - [ ] **Header dài**: tên folder rất dài ở màn `Wheel` bị cắt `...`, không đè lên pill trạng thái hay pill tên nền.
 - [ ] **Thiếu ảnh nền** (chỉ test khi build thử bằng romfs bỏ bớt ảnh): nền chuyển sang màu xanh đen đặc, app vẫn chạy, log `[backdrop] khong nap duoc ...`.
+
+---
+
+## 11. Thêm / sửa / xóa folder (2026-12-08)
+
+Cùng phím ở `FolderSelect` và cột folder của `Assign`: `A` trên **"+ Tạo folder mới"** = tạo, `ZR` = đổi tên, `-` bấm 2 lần = xóa.
+
+- [ ] **Tạo ở `FolderSelect`**: xuống hàng cuối **"+ Tạo folder mới"**, bấm `A`, nhập tên có dấu: folder mới hiện trong danh sách (0 game), con trỏ nằm ở folder đó, header báo *"Đã tạo folder ..."*.
+- [ ] **Tạo trùng tên**: nhập tên đã có: không tạo thêm, con trỏ chuyển tới folder sẵn có, header báo *"Đã có folder ..."*.
+- [ ] **Đổi tên ở `FolderSelect`**: chọn một folder, bấm `ZR`: bàn phím ảo hiện sẵn tên cũ; sửa rồi bấm Lưu. Tên mới hiện ngay, số game giữ nguyên, vào `Wheel` vẫn đủ game.
+- [ ] **Đổi tên trùng / tên dành riêng**: đổi thành tên của folder khác hoặc *"Chưa phân loại"*: không đổi, header báo lỗi. Bấm hủy trên bàn phím: không đổi gì.
+- [ ] **Xóa ở `FolderSelect`**: bấm `-` hiện khung đỏ xác nhận, bấm `-` lần nữa: folder biến mất, game bên trong về *"Chưa phân loại"*, con trỏ ở hàng kế bên (không nhảy lên đầu).
+- [ ] **Folder ảo**: ở *"Chưa phân loại"*, `ZR` và `-` không làm gì, thanh gợi ý không hiện 2 nút này.
+- [ ] **Cột folder của `Assign`**: làm lại 4 thao tác trên (tạo, đổi tên, xóa 2 lần, trùng tên) ở cột phải. Khung xác nhận xóa hiện ở đáy cột phải, không che hàng đang chọn. Di chuyển lên/xuống thì khung xác nhận tự tắt.
+- [ ] **Đồng nhất**: sau mỗi thao tác ở `Assign`, bấm `B` về `FolderSelect`: danh sách và số game khớp. Ngược lại cũng vậy. Thoát app rồi mở lại: mọi thay đổi còn nguyên (đã ghi `folders.json`).
+- [ ] **Game đã gỡ**: đổi tên folder có chứa game đã gỡ, cài lại game đó: game về đúng folder đã đổi tên.
+- [ ] **Applet Mode**: thử `ZR` / tạo folder khi mở app từ Album. Nếu bàn phím ảo không mở được, header báo *"Không mở được bàn phím ảo"* và app vẫn chạy.

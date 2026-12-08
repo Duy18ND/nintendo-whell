@@ -112,19 +112,21 @@ và thư mục `romfs/` (font tiếng Việt + 6 ảnh nền, ~1,2 MB). Phần l
 | **Mọi màn hình** | `+` | Thoát ứng dụng |
 | **Mọi màn hình** (trừ `Result` và khi đang quay) | `X` | Quét lại danh sách game đã cài |
 | **FolderSelect** | `↑` / `↓` | Di chuyển chọn folder |
-| | `A` | Vào màn hình quay của folder đang chọn |
+| | `A` | Vào màn hình quay của folder đang chọn. Trên hàng cuối **"+ Tạo folder mới"**: mở bàn phím ảo để tạo folder |
 | | `Y` | Mở màn hình gán game vào folder (`Assign`) |
+| | `ZR` | Đổi tên folder đang chọn (bàn phím ảo hiện sẵn tên cũ) |
 | | `-` (bấm 2 lần) | Xóa folder đang chọn (game bên trong về *"Chưa phân loại"*) |
-| | `L` / `R` (hoặc `ZL` / `ZR`) | Đổi ảnh nền (trước / sau), tự lưu vào `theme.txt` |
+| | `L` / `R` | Đổi ảnh nền (trước / sau), tự lưu vào `theme.txt` |
 | **Wheel** | `A` | Bắt đầu quay (khóa nút trong lúc đang quay, trừ `+`) |
 | | `B` | Quay lại `FolderSelect` |
-| | `ZL` / `ZR` | Đổi ảnh nền khi chưa quay |
+| | `L` / `R` | Đổi ảnh nền khi chưa quay |
 | **Result** | `A` | Mở game trúng |
 | | `B` | Quay lại `Wheel` để quay tiếp |
 | **Assign** | `↑` / `↓` | Chọn game (cột trái) hoặc folder (cột phải) |
 | | `←` / `→` | Chuyển tiêu điểm giữa cột game và cột folder |
 | | `L` / `R` | Lật nhanh 8 dòng |
 | | `A` | Chuyển sang cột folder (nếu ở cột trái) hoặc gán game / tạo folder mới (nếu ở cột phải) |
+| | `ZR` / `-` (bấm 2 lần) | Ở cột folder: đổi tên / xóa folder đang chọn, giống màn `FolderSelect` |
 | | `B` | Quay lại `FolderSelect` |
 
 ---
