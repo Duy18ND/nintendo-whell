@@ -254,8 +254,14 @@ cùng định dạng 32bpp: đúng, cả hai là ABGR8888). Không tìm thấy l
 - [x] Nay khởi tạo 5 thiết bị: Handheld (2 handle), No1 JoyDual (2), No1 FullKey (2), No1 JoyLeft (1), No1 JoyRight (1).
       Mỗi nhịp hỏi `hidGetNpadStyleSet(Handheld)` và `hidGetNpadStyleSet(No1)`, rồi rung **mọi** tay cầm đang cắm.
       Tay cầm vừa rút thì gửi lệnh dừng. Không còn trạng thái "không có tay cầm" khi vẫn có tay cầm cắm.
-- [x] Nhịp tách 40 ms (dải nhanh) → 50 ms (dải chậm), biên độ 0.40 → 0.80 (160/320 Hz). Giữa 2 nhịp luôn nghỉ ≥ 30 ms
-      (tối đa ~14 nhịp/giây), nên lúc nhanh nhất không thành tiếng ù liên tục. Trúng: 220 ms, biên độ 0.90/0.75 ở 150/300 Hz.
+- [x] Nhịp tách 40 ms (dải nhanh) → 50 ms (dải chậm), 160/320 Hz. Giữa 2 nhịp luôn nghỉ ≥ 30 ms
+      (tối đa ~14 nhịp/giây), nên lúc nhanh nhất không thành tiếng ù liên tục.
+- [x] **Độ mạnh do người dùng chốt (2026-12-08, sau bản đầu):** đầu vòng rung mạnh, càng chậm càng nhẹ, trúng thì rung thêm
+      một nhịp mạnh. Biên độ = `0.30 + 0.55 * cbrt(speed)`; `cbrt(speed) = 1 - t` nên độ mạnh giảm đều theo thời gian
+      (`speed = (1-t)^3` tụt quá nhanh nếu dùng thẳng). Nhịp trúng 220 ms, biên độ 0.95/0.80 ở 150/300 Hz, luôn cách nhịp
+      tách cuối ≥ 70 ms lặng (hẹn giờ, phát trong `rumble_update`; `rumble_stop`/HOME hủy nhịp đang chờ).
+      Mô phỏng trên PC một vòng 7 giây: giây 0 có 12 nhịp mạnh 0.85 → giây 3 7 nhịp 0.6 → nhịp tách cuối ~0.44 ở giây 5,
+      nhịp trúng 0.95 ở giây 7.
 - [x] Luôn dừng rung: khi thoát (`rumble_exit`), trước khi mở game (`rumble_stop`), và khi bấm HOME / mất focus
       (hook `AppletHookType_OnFocusState` qua `appletHook`, kiểm tra `appletGetFocusState() != InFocus`).
 - [x] **Đổi interface (ghi lý do theo AGENTS.md):** thêm `void rumble_stop()`. Trước đây màn Result gọi `rumble_exit()`

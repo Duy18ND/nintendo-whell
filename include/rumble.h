@@ -11,5 +11,5 @@ void rumble_stop();   // chỉ dừng rung ngay (trước khi mở game); rung v
 // Gọi mỗi khung hình: tắt nhịp rung đã hết giờ.
 void rumble_update(const PadState* pad);
 
-void rumble_tick(double speed);  // nhịp khi thẻ qua vạch; speed 0..1 (1 = dải chạy nhanh nhất)
-void rumble_win();               // nhịp dài, mạnh khi dừng ở game trúng
+void rumble_tick(double speed);  // nhịp khi thẻ qua vạch; speed 0..1 (1 = nhanh nhất = rung mạnh nhất)
+void rumble_win();               // nhịp mạnh khi dừng ở game trúng (sau 70 ms lặng, phát trong rumble_update)

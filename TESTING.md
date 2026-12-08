@@ -131,8 +131,8 @@ Tài liệu này liệt kê đầy đủ các kịch bản cần test trực ti�
 Mỗi mục test với **từng kiểu tay cầm**: Switch OLED cầm tay (Joy-Con gắn máy), Joy-Con đôi tháo rời (cầm 2 tay hoặc gắn grip), Pro Controller, và (nếu có) 1 Joy-Con cầm ngang.
 
 - [ ] **Luôn có rung**: quay 1 vòng, tay cầm rung theo từng thẻ qua vạch. Không có kiểu tay cầm nào im lặng hoàn toàn.
-- [ ] **Nhịp tách**: lúc dải chạy nhanh, rung là các nhịp ngắn rời nhau, **không** thành tiếng ù liên tục. Khi dải chậm dần, mỗi thẻ qua vạch là một nhịp chắc tay hơn, mạnh hơn.
-- [ ] **Nhịp trúng**: khi dải dừng có một nhịp rung mạnh, gọn (~0,2 giây), rồi tắt hẳn.
+- [ ] **Nhịp tách**: đầu vòng quay rung **mạnh**, là các nhịp ngắn rời nhau, **không** thành tiếng ù liên tục. Dải càng chậm thì nhịp càng thưa và càng **nhẹ** dần.
+- [ ] **Nhịp trúng**: khi dải dừng ở game trúng có thêm **một nhịp mạnh**, gọn (~0,2 giây), tách rõ khỏi nhịp tách cuối, rồi tắt hẳn.
 - [ ] **Đổi tay cầm giữa chừng**: tháo Joy-Con khỏi máy (hoặc gắn vào) giữa hai lần quay. Lần quay sau rung ở tay cầm đang cầm, tay cầm vừa tháo không bị rung kẹt.
 - [ ] **Dừng khi bấm HOME**: bấm `HOME` lúc dải đang quay nhanh, và một lần nữa đúng lúc nhịp trúng. Tay cầm tắt rung ngay, không kẹt rung ở menu HOME. Quay lại app vẫn chạy bình thường.
 - [ ] **Dừng khi thoát**: bấm `+` khi đang quay, tay cầm không còn rung sau khi về hbmenu.

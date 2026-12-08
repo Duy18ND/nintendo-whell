@@ -1,6 +1,7 @@
 #include "rumble.h"
 
 #include <SDL2/SDL.h>
+#include <cmath>
 #include <cstdio>
 
 // Đối chiếu header libnx 4.12.0 (switch/services/hid.h) và ví dụ chính thức
@@ -16,6 +17,8 @@
 // rời giữa chừng tự đúng ở nhịp kế tiếp.
 //
 // Bấm HOME / mở applet khác: hook AppletHookType_OnFocusState gửi lệnh dừng ngay khi app mất focus.
+// Cảm giác (người dùng chốt 2026-12-08): đầu vòng quay rung mạnh, càng chậm nhịp càng nhẹ, dừng ở game trúng
+// thì lặng 70 ms rồi rung một nhịp mạnh 220 ms.
 // TODO(verify): cảm giác thực tế của biên độ / thời lượng dưới đây trên Switch OLED, Joy-Con rời và Pro Controller.
 
 namespace {
@@ -42,10 +45,20 @@ bool g_any_ready = false;
 u32 g_active_mask = 0;     // bit = tay cầm đang rung (để tắt đúng cái)
 u32 g_stop_at_ms = 0;      // 0 = không rung
 u32 g_next_tick_ms = 0;    // nhịp tách tiếp theo sớm nhất được phép bắt đầu
+u32 g_last_end_ms = 0;     // lúc nhịp rung gần nhất kết thúc (hoặc sẽ kết thúc)
+u32 g_win_at_ms = 0;       // 0 = không có nhịp trúng đang chờ
 AppletHookCookie g_focus_cookie;
 bool g_hooked = false;
 
 const HidVibrationValue kStop{0.0f, 160.0f, 0.0f, 320.0f};
+// Nhịp trúng: mạnh, gọn, tách hẳn khỏi nhịp tách cuối (nhẹ) bằng một khoảng lặng ngắn.
+const HidVibrationValue kWin{0.95f, 150.0f, 0.80f, 300.0f};
+constexpr u32 kWinMs = 220;
+constexpr u32 kWinGapMs = 70;
+
+bool reached(u32 now, u32 at) {
+    return static_cast<int32_t>(now - at) >= 0;  // an toàn khi SDL_GetTicks quay vòng
+}
 
 void send(int t, const HidVibrationValue& v) {
     Device& d = g_dev[t];
@@ -66,10 +79,17 @@ u32 connected_mask() {
     return mask;
 }
 
-void stop_all() {
+// Tắt nhịp đang rung (giữ nhịp trúng đang chờ).
+void silence() {
     for (int t = 0; t < kTargetCount; ++t) send(t, kStop);
     g_active_mask = 0;
     g_stop_at_ms = 0;
+}
+
+// Tắt hẳn: dùng khi thoát, mở game, mất focus (HOME). Hủy cả nhịp trúng đang chờ.
+void stop_all() {
+    silence();
+    g_win_at_ms = 0;
 }
 
 void pulse(const HidVibrationValue& v, u32 duration_ms) {
@@ -85,6 +105,7 @@ void pulse(const HidVibrationValue& v, u32 duration_ms) {
     g_active_mask = mask;
     g_stop_at_ms = SDL_GetTicks() + duration_ms;
     if (g_stop_at_ms == 0) g_stop_at_ms = 1;
+    g_last_end_ms = g_stop_at_ms;
 }
 
 void on_applet_hook(AppletHookType hook, void*) {
@@ -126,29 +147,41 @@ void rumble_exit() {
 }
 
 void rumble_update(const PadState*) {
-    // Hết giờ thì tắt (so sánh có dấu để an toàn khi SDL_GetTicks quay vòng).
-    if (g_stop_at_ms != 0 && static_cast<int32_t>(SDL_GetTicks() - g_stop_at_ms) >= 0) stop_all();
+    const u32 now = SDL_GetTicks();
+    // Hết giờ thì tắt nhịp đang rung.
+    if (g_stop_at_ms != 0 && reached(now, g_stop_at_ms)) silence();
+    // Tới giờ thì phát nhịp trúng đang chờ.
+    if (g_win_at_ms != 0 && reached(now, g_win_at_ms)) {
+        g_win_at_ms = 0;
+        pulse(kWin, kWinMs);
+    }
 }
 
 void rumble_tick(double speed) {
     if (speed < 0.0) speed = 0.0;
     if (speed > 1.0) speed = 1.0;
-    const double slow = 1.0 - speed;
-    // Nhịp 40 ms (dải nhanh) -> 50 ms (dải chậm); biên độ 0.40 -> 0.80: càng chậm càng "chắc tay".
-    const u32 dur = static_cast<u32>(40.0 + 10.0 * slow);
+    // speed = (1 - t)^3 tụt rất nhanh ở đầu vòng quay; lấy căn bậc 3 để có 1 - t, tức độ mạnh giảm đều theo
+    // thời gian từ đầu tới cuối vòng thay vì nhẹ hẳn ngay sau 1-2 giây.
+    const double s = std::cbrt(speed);
+    // Đầu vòng (dải nhanh) mạnh 0.85, càng chậm càng nhẹ, nhịp cuối 0.30. Nhịp 40 ms -> 50 ms khi chậm
+    // để nhịp nhẹ vẫn cảm nhận được.
+    const u32 dur = static_cast<u32>(40.0 + 10.0 * (1.0 - s));
     // Giữa hai nhịp luôn có ít nhất 30 ms nghỉ, nên lúc dải chạy nhanh nhất không thành tiếng ù liên tục
     // (tối đa ~14 nhịp/giây). Khi dải chậm, mỗi thẻ qua vạch đều có một nhịp riêng.
     const u32 now = SDL_GetTicks();
-    if (static_cast<int32_t>(now - g_next_tick_ms) < 0) return;
+    if (!reached(now, g_next_tick_ms)) return;
     g_next_tick_ms = now + dur + 30;
-    const float amp = static_cast<float>(0.40 + 0.40 * slow);
+    const float amp = static_cast<float>(0.30 + 0.55 * s);
     // Dải thấp (160 Hz) cảm nhận rõ hơn trên tay; dải cao giữ nhỏ hơn để tiếng "tách" gọn, không rè.
     const HidVibrationValue v{amp, 160.0f, amp * 0.7f, 320.0f};
     pulse(v, dur);
 }
 
 void rumble_win() {
-    const HidVibrationValue v{0.90f, 150.0f, 0.75f, 300.0f};
-    pulse(v, 220);
-    g_next_tick_ms = SDL_GetTicks() + 220;  // không để nhịp tách cuối cắt ngang nhịp trúng
+    // Nhịp trúng tách riêng: chờ nhịp tách cuối tắt + 70 ms lặng rồi mới rung (phát trong rumble_update).
+    const u32 now = SDL_GetTicks();
+    const u32 earliest = g_last_end_ms + kWinGapMs;
+    g_win_at_ms = reached(now, earliest) ? now : earliest;
+    if (g_win_at_ms == 0) g_win_at_ms = 1;
+    g_next_tick_ms = g_win_at_ms + kWinMs;  // không để nhịp tách nào cắt ngang nhịp trúng
 }
