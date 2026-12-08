@@ -24,7 +24,6 @@ Homebrew launcher (`.nro`) cho Nintendo Switch chạy Atmosphere. Ứng dụng �
 | `sdmc:/switch/wheel/folders.json.bak` | Bản sao lưu tự động nếu `folders.json` bị hỏng và app ghi lại |
 | `sdmc:/switch/wheel/cache/` | Thư mục cache tên và icon JPEG theo `<title_id>.bin` |
 | `sdmc:/switch/wheel/theme.txt` | Số thứ tự ảnh nền đang chọn (0–5). Thiếu hoặc hỏng thì dùng nền mặc định |
-| `sdmc:/switch/wheel/home_groups/` | Chỉ tạo khi chọn **"Đọc Nhóm từ màn HOME"**: bản sao dữ liệu Nhóm của màn HOME, `log.txt`, `games.txt` |
 
 Định dạng `folders.json` (title ID là chuỗi hex 16 ký tự). Có thể sửa tay bằng Notepad: file có BOM UTF-8 và
 xuống dòng CRLF vẫn đọc được. File sai cú pháp không bị ghi đè âm thầm: app dùng danh sách trống, và ở lần lưu đầu
@@ -116,7 +115,6 @@ và thư mục `romfs/` (font tiếng Việt + 6 ảnh nền, ~1,2 MB). Phần l
 | | `A` | Vào màn hình quay của folder đang chọn. Trên hàng cuối **"+ Tạo folder mới"**: mở bàn phím ảo để tạo folder |
 | | `Y` | Mở màn hình gán game vào folder (`Assign`) |
 | | `ZR` | Đổi tên folder đang chọn (bàn phím ảo hiện sẵn tên cũ) |
-| | `A` trên **"Đọc Nhóm từ màn HOME"** | Thử nghiệm, chỉ đọc: chép dữ liệu Nhóm của màn HOME ra `home_groups/` (chưa nhập thành folder, xem bên dưới) |
 | | `-` (bấm 2 lần) | Xóa folder đang chọn (game bên trong về *"Chưa phân loại"*) |
 | | `L` / `R` | Đổi ảnh nền (trước / sau), tự lưu vào `theme.txt` |
 | **Wheel** | `A` | Bắt đầu quay (khóa nút trong lúc đang quay, trừ `+`) |
@@ -130,18 +128,6 @@ và thư mục `romfs/` (font tiếng Việt + 6 ảnh nền, ~1,2 MB). Phần l
 | | `A` | Chuyển sang cột folder (nếu ở cột trái) hoặc gán game / tạo folder mới (nếu ở cột phải) |
 | | `ZR` / `-` (bấm 2 lần) | Ở cột folder: đổi tên / xóa folder đang chọn, giống màn `FolderSelect` |
 | | `B` | Quay lại `FolderSelect` |
-
-### Nhóm (Groups) của màn HOME
-
-Màn HOME của Switch (từ firmware 14.0.0) cho tạo Nhóm game. libnx không có API cho Nhóm, và định dạng dữ liệu
-(system save `0x8000000000001011` của qlaunch, file `savedata.dat`) chưa được ai công bố. Vì vậy hiện tại:
-
-1. Ở `FolderSelect`, xuống hàng **"Đọc Nhóm từ màn HOME"** và bấm `A`. App chỉ **đọc** và chép dữ liệu ra
-   `sdmc:/switch/wheel/home_groups/`. App không ghi gì vào dữ liệu hệ thống.
-2. Gửi thư mục `home_groups/` cho người phát triển để giải mã định dạng, rồi mới làm phần nhập Nhóm thành folder.
-
-Sửa Nhóm của màn HOME từ app (đồng bộ 2 chiều) chưa được hỗ trợ. Ghi sai vào save hệ thống có thể làm hỏng dữ liệu
-màn HOME (header libnx cảnh báo có thể brick máy).
 
 ---
 

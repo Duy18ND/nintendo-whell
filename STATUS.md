@@ -310,18 +310,12 @@ icon trùng byte với `wheel.jpg`; romfs chứa đủ 6 JPEG nền (trùng byte
 - [x] Sửa lỗi nhỏ: trước đây báo "Đã xóa / Đã tạo folder" được gán SAU `save_store()`, nên che mất thông báo
       "Không ghi được folders.json". Nay gán trước.
 - [x] Xóa xong con trỏ ở hàng kế bên thay vì nhảy lên đầu. Wheel đổi nền bằng `L`/`R` (bỏ `ZL`/`ZR`) để mọi màn cùng phím.
-- [x] **Bước 1 (người dùng yêu cầu đọc từ Nhóm, gửi ảnh có 3 nhóm "2 Player", "Farm", "Cot Truyen"):** module mới
-      `home_groups.h/.cpp` (**thêm interface**: `home_groups_dump`; lý do: định dạng chưa công bố, phải lấy file thật để
-      giải mã). Hàng mới **"Đọc Nhóm từ màn HOME"** ở cuối FolderSelect.
-  - Tìm save qua `fsOpenSaveDataInfoReader(System)` để biết uid.
-  - Mở bằng `fsOpenReadOnlySaveDataFileSystem` (chỉ đọc). Nếu lỗi thì thử `fsOpen_SystemSaveData`, vẫn chỉ đọc file,
-    không ghi, không commit.
-  - Chép mọi file ra `sdmc:/switch/wheel/home_groups/`, kèm `log.txt` (mã lỗi từng bước) và `games.txt` (title ID + tên).
-  - TODO(verify): qlaunch luôn giữ save này, chưa biết có mở được không, ở title takeover lẫn applet mode.
-- [ ] **Bước 2: nhập Nhóm thành folder (một chiều):** chờ file `savedata.dat` thật từ máy người dùng để giải mã.
-- [ ] **Bước 3: ghi ngược vào Nhóm HOME (2 chiều):** chưa hứa. Chỉ xem xét khi định dạng đã kiểm chứng, có sao lưu tự
-      động và người dùng đồng ý rủi ro. `fs.h` cảnh báo: *"You can brick when writing to SystemSaveData"*.
-- Đã kiểm tra trước khi làm:
+- **Lấy folder từ "Nhóm" (Groups) của màn HOME: BỎ, người dùng quyết định ngày 2026-12-08 ("tự thêm vậy").**
+  Folder chỉ tạo / sửa / xóa trong app. Đã thử rồi gỡ (`git revert` các commit `9e99326`, `a9e80e0`):
+  - Một bản thử nghiệm chép chỉ đọc save `0x8000000000001011` ra SD. Trên máy thật, header báo đã chép 1 file, tức
+    `.nro` mở được save này dù qlaunch đang chạy.
+  - Chưa giải mã định dạng (người dùng không gửi file). Nếu sau này làm lại, xem code trong commit `9e99326`.
+  Đã kiểm tra trước đó:
   - libnx 4.12.0 không có hàm nào cho nhóm (grep `ns.h` và toàn bộ `include/`: không có).
   - Switchbrew (trang 14.0.0, NS services, SystemSaveData): nhóm có từ 14.0.0 (tối đa 100 nhóm, 200 game/nhóm).
     Không có lệnh IPC nào cho nhóm. qlaunch có system save `0x8000000000001011` mount tên `group:/`, chứa `savedata.dat`.
@@ -377,7 +371,7 @@ Các tên hàm dưới đây đã đối chiếu với header libnx 4.12.0. Ph�
 | VRAM ở applet mode | icon 64 KB/game (chỉ folder đang quay), tên thẻ ≤110 texture, `text_cache_` ≤320 | **TODO(verify)** | Đo bộ nhớ thật khi mở folder 200+ game ở applet mode (Album). Code đã giới hạn ở task 6, nhưng chưa đo trên máy |
 | Tốc độ giải mã icon | `IMG_Load_RW` + `SDL_SoftStretchLinear` | **TODO(verify)** | Mỗi icon mất bao nhiêu ms trên máy; khi quay đã giới hạn 1+1 icon/khung |
 | Bàn phím ảo | `swkbdCreate` / `swkbdShow` / `swkbdConfigSetInitialText` | **TODO(verify)** | Library applet: có thể không mở được khi app chạy ở applet mode (album). Lỗi thì chỉ không tạo/đổi tên được folder (header báo). Tên cũ dài hơn 32 ký tự (sửa tay trong JSON) hiện thế nào khi đổi tên |
-| Nhóm màn HOME | `fsOpenSaveDataInfoReader`, `fsOpenReadOnlySaveDataFileSystem`, `fsOpen_SystemSaveData` (save qlaunch `0x8000000000001011`) | **TODO(verify)** | Bước 1 (chép chỉ đọc ra SD) đã làm. Chưa biết mở được khi qlaunch đang giữ không; định dạng chưa công bố. Nhập/ghi chưa làm |
+| Nhóm màn HOME | System save qlaunch `0x8000000000001011` (`group:/savedata.dat`) | **Bỏ (người dùng quyết định)** | Không đọc/ghi Nhóm. Bản thử chép chỉ đọc đã chạy được trên máy thật nhưng đã gỡ. Xem mục "Thêm / sửa / xóa folder" |
 | Mở game | `appletRequestLaunchApplication` | Header OK, giống Sphaira | **TODO(verify)**: (a) app có bị hệ thống đóng ngay sau khi gửi lệnh ở cả 2 chế độ không; (b) applet mode khi đang có game khác tạm dừng: lỗi, hỏi đóng game, hay mở luôn; (c) title takeover khi game trúng chính là game đang bị chiếm |
 | Kiểm tra game tạm dừng | `pmdmntInitialize` / `pmdmntGetApplicationProcessId` | Header OK, giống Sphaira | Dùng để tắt âm thanh ở applet mode |
 | Số ngẫu nhiên | `randomGet64` | Header OK, đã dùng | `switch/kernel/random.h` |

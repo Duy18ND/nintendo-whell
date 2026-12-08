@@ -1,6 +1,5 @@
 #include "ui.h"
 #include "draw.h"
-#include "home_groups.h"
 #include "launcher.h"
 #include "rumble.h"
 #include "sound.h"
@@ -526,13 +525,13 @@ void App::refresh_games() {
 
 void App::rebuild_folder_list() {
     const std::string keep = folder_sel_ < static_cast<int>(folder_names_.size()) ? folder_names_[folder_sel_] : "";
-    // Đang đứng ở hàng chức năng cuối danh sách ("+ Tạo folder mới", "Đọc Nhóm HOME") thì giữ nguyên hàng đó.
-    const int extra = folder_names_.empty() ? -1 : folder_sel_ - static_cast<int>(folder_names_.size());
+    // Đang đứng ở hàng cuối "+ Tạo folder mới" (chỉ số = số folder) thì giữ nguyên ở hàng đó.
+    const bool on_create = !folder_names_.empty() && folder_sel_ >= static_cast<int>(folder_names_.size());
     folder_names_ = folders_names(store_, games_);
     folder_counts_.clear();
     for (const auto& name : folder_names_) folder_counts_.push_back(folders_resolve(store_, name, games_).size());
 
-    folder_sel_ = extra >= 0 ? static_cast<int>(folder_names_.size()) + extra : 0;
+    folder_sel_ = on_create ? static_cast<int>(folder_names_.size()) : 0;
     for (size_t i = 0; i < folder_names_.size(); ++i) {
         if (folder_names_[i] == keep) folder_sel_ = static_cast<int>(i);
     }
@@ -708,7 +707,7 @@ void App::input_folder_select(u64 down) {
     if (down & HidNpadButton_R) backdrop_.cycle(+1);
 
     const int n = static_cast<int>(folder_names_.size());
-    const int total = n + 2;  // 2 hàng cuối: "+ Tạo folder mới", "Đọc Nhóm từ màn HOME"
+    const int total = n + 1;  // hàng cuối: "+ Tạo folder mới"
     if (down & HidNpadButton_AnyDown) {
         folder_sel_ = std::min(folder_sel_ + 1, total - 1);
         pending_delete_.clear();
@@ -728,17 +727,9 @@ void App::input_folder_select(u64 down) {
         }
     };
 
-    if (folder_sel_ == n) {  // hàng "+ Tạo folder mới"
+    if (folder_sel_ >= n) {  // hàng "+ Tạo folder mới"
         std::string created;
         if ((down & HidNpadButton_A) && create_folder(created)) select_name(created);
-        return;
-    }
-    if (folder_sel_ > n) {  // hàng "Đọc Nhóm từ màn HOME": hiện chỉ chép dữ liệu ra SD (xem home_groups.h)
-        if (down & HidNpadButton_A) {
-            std::string msg;
-            home_groups_dump(games_, msg);
-            status_ = msg;
-        }
         return;
     }
 
@@ -929,7 +920,7 @@ void App::render_folder_select() {
     constexpr int kRowH = 74;
     constexpr int kTop = kHeaderH + 56;
     const int n = static_cast<int>(folder_names_.size());
-    const int total = n + 2;  // 2 hàng cuối: "+ Tạo folder mới", "Đọc Nhóm từ màn HOME"
+    const int total = n + 1;  // hàng cuối: "+ Tạo folder mới"
     const int bottom_limit = pending_delete_.empty() ? (kScreenH - kFooterH - 16) : (kScreenH - kFooterH - 64);
     const int rows = std::max(1, (bottom_limit - kTop) / kRowH);
     const int first = first_visible(folder_sel_, total, rows);
@@ -949,7 +940,6 @@ void App::render_folder_select() {
         const int y = kTop + (i - first) * kRowH;
         const bool sel = i == folder_sel_;
         const bool is_create = i == n;
-        const bool is_home = i == n + 1;
 
         // Mục đang chọn phóng to nhẹ và có viền sáng Cyan
         SDL_Rect row = sel ? SDL_Rect{kListX - 16, y - 4, kListW + 32, 68} : SDL_Rect{kListX, y, kListW, 60};
@@ -966,15 +956,6 @@ void App::render_folder_select() {
             draw_rounded_rect(renderer_, row, rad, sel ? 2 : 1, sel ? kAccent : SDL_Color{0, 212, 255, 95});
             render_text(renderer_, text_cache_, FontRole::Bold, "+ Tạo folder mới",
                         row.x + 34, text_y, kAccent, row.w - 60);
-            continue;
-        }
-        if (is_home) {  // thử nghiệm: chép dữ liệu Nhóm của màn HOME ra thẻ SD (chỉ đọc)
-            fill_rounded_rect(renderer_, row, rad, sel ? kRowSelBg : SDL_Color{15, 32, 46, 200});
-            draw_rounded_rect(renderer_, row, rad, sel ? 2 : 1, sel ? kAccent : kBorder);
-            const int tw = render_text(renderer_, text_cache_, FontRole::Bold, "Đọc Nhóm từ màn HOME",
-                                       row.x + 34, text_y, sel ? kWhite : kTextSoft, row.w - 200);
-            render_text(renderer_, text_cache_, FontRole::Hint, "thử nghiệm · chỉ đọc",
-                        row.x + 34 + tw + 14, text_y + 3, kDim, row.w - 80 - tw);
             continue;
         }
 
@@ -1009,7 +990,7 @@ void App::render_folder_select() {
         }
     }
 
-    if (n == 0 && first + shown >= total) {
+    if (n == 0) {
         render_text(renderer_, text_cache_, FontRole::Hint,
                     games_.empty() ? "Không tìm thấy game nào: bấm X để quét lại, hoặc tạo folder trước"
                                    : "Chưa có folder nào: bấm A để tạo, Y để gán game",
@@ -1027,11 +1008,10 @@ void App::render_folder_select() {
                     kScreenW / 2, alert.y + 9, kError, alert.w - 28, true);
     }
 
-    const bool on_create = folder_sel_ == n;
-    const bool on_home = folder_sel_ > n;
-    const bool real_folder = folder_sel_ < n && folder_names_[folder_sel_] != kUnassigned;
+    const bool on_create = folder_sel_ >= n;
+    const bool real_folder = !on_create && folder_names_[folder_sel_] != kUnassigned;
     std::vector<HintItem> hints = {
-        {"A", on_create ? "Tạo folder" : (on_home ? "Đọc Nhóm HOME" : "Chọn"), true},
+        {"A", on_create ? "Tạo folder" : "Chọn", true},
         {"Y", "Gán game", false},
     };
     if (real_folder) {
